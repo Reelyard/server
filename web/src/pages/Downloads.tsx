@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { api, type Download, type NetworkStatus } from "../api";
 import { bytes, duration, rate } from "../format";
 import { useDownloads } from "../useDownloads";
+import Alternatives from "../components/Alternatives";
 import { TabPanel, Tabs, useTab, type Tab } from "../components/Tabs";
 
 const STATE: Record<Download["state"], { label: string; cls: string }> = {
@@ -108,6 +109,7 @@ function Row({ d }: { d: Download }) {
           )}
         </span>
       </div>
+      {d.starved && d.titleId && <Alternatives d={d} />}
     </li>
   );
 }
@@ -221,7 +223,8 @@ export default function Downloads() {
               {tab === "downloading" && <p className="text-sm text-muted">Downloading now.</p>}
               {tab === "paused" && (
                 <p className="text-sm text-muted">
-                  Paused by you or for having no peers, and failed downloads. Resume one to put it back in the queue.
+                  Paused by you or for having no peers, and failed downloads. Resume one to put it back in the queue. When nobody was
+                  sharing a download, Reelyard suggests other releases to use instead.
                 </p>
               )}
               {tab === "queue" && (
