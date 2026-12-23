@@ -1,7 +1,7 @@
 name: reelyard
 services:
   reelyard:
-    image: ghcr.io/reelyard/server:beta@sha256:71dc08cfea6b3e3b8e223231ec1e92fd60e397505acfb1904ddbcdd411672146
+    image: ghcr.io/reelyard/server:beta@sha256:1c03f5eaa6579ad22e64b3ecc28ff4f5a4da2088689abd38dec297ece108d66c
     container_name: reelyard
     environment:
       PUID: $PUID
