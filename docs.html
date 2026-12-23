@@ -305,6 +305,8 @@ docker compose up -d</code></pre>
 Movies/Night of the Living Dead (1968)/Night of the Living Dead (1968) - 720p.en.srt
 TV/Breaking Bad (2008)/Season 01/Breaking Bad (2008) - S01E02 - Cat's in the Bag - 1080p.mkv</code></pre>
     <p>Subtitles come from your subtitle suppliers (for example OpenSubtitles) for the languages chosen in <strong>Settings → Library</strong>. If <code>ffprobe</code> (from FFmpeg) is installed, Reelyard uses it to read the real resolution and to skip languages already built into the video.</p>
+    <p>To change a video's subtitles later, open its title page and choose <strong>Manage subtitles</strong> under <strong>In your library</strong>: pick another one from your suppliers, upload your own (<code>.srt</code> or <code>.vtt</code>), move it earlier or later when it's out of step, or delete it. The video itself isn't changed.</p>
+    <p>Subtitles inside the video are listed there too, and Reelyard's apps can show the ones that are text (needs <code>ffmpeg</code>; the first time, Reelyard has to read the whole video, which can take a few minutes). Ones made of pictures, as on Blu-rays and DVDs, can't be shown in the apps.</p>
 
     <!-- ============================================================ -->
     <h2 id="dlna">Watching on a TV (DLNA)</h2>
@@ -464,7 +466,7 @@ echo 'new password' | reelyard reset-password --password-stdin</code></pre>
         <tr><td><code>GET /api/v1/home</code></td><td>Home screen: continue watching, next episode, recently added.</td></tr>
         <tr><td><code>GET /api/v1/library/titles</code></td><td>The library by movie and series, with artwork served and cached by Reelyard.</td></tr>
         <tr><td><code>GET /api/v1/library/titles/{imdbId}</code></td><td>A title's seasons, episodes and files.</td></tr>
-        <tr><td><code>POST /api/v1/library/{id}/play</code></td><td>A link to <code>/api/v1/play/{id}</code> that works for 8 hours without any header, plus WebVTT subtitle links, the resume point, and (if the app describes its player) whether the file will play.</td></tr>
+        <tr><td><code>POST /api/v1/library/{id}/play</code></td><td>A link to <code>/api/v1/play/{id}</code> that works for 8 hours without any header, plus WebVTT links for its subtitles, saved or inside the video (one inside the video answers <code>202</code> until it's ready: ask again), the resume point, and (if the app describes its player) whether the file will play.</td></tr>
         <tr><td><code>PUT /api/v1/progress/{itemId}</code></td><td>Save where the user is.</td></tr>
       </tbody>
     </table>
