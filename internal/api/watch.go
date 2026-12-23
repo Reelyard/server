@@ -30,10 +30,10 @@ import (
 func (s *Server) routesWatch(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/subtitles/{id}", s.serveSubtitle) // signed link or signed in
 	mux.HandleFunc("GET /api/v1/art/{imdb}/{kind}", s.serveArt)   // signed link
-	mux.Handle("GET /api/v1/progress", s.authed(s.listProgress))
-	mux.Handle("PUT /api/v1/progress/{item}", s.authed(s.saveProgress))
-	mux.Handle("DELETE /api/v1/progress/{item}", s.authed(s.deleteProgress))
-	mux.Handle("GET /api/v1/home", s.authed(s.home))
+	mux.Handle("GET /api/v1/progress", s.watching(s.listProgress))
+	mux.Handle("PUT /api/v1/progress/{item}", s.watching(s.saveProgress))
+	mux.Handle("DELETE /api/v1/progress/{item}", s.watching(s.deleteProgress))
+	mux.Handle("GET /api/v1/home", s.watching(s.home))
 }
 
 // ---- subtitles ----
@@ -63,14 +63,18 @@ func (s *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	var u *store.User // nil: a signed link
 	if q.Get("sig") != "" {
 		if !s.links.ValidLink(auth.LinkSubtitle, id, q.Get("exp"), q.Get("sig")) {
 			writeError(w, http.StatusForbidden, "this link has expired; ask for a new one")
 			return
 		}
-	} else if _, err := s.Auth.Authenticate(r); err != nil {
-		writeError(w, http.StatusUnauthorized, "sign in required")
-		return
+	} else {
+		var err error
+		if u, err = s.Auth.Authenticate(r); err != nil {
+			writeError(w, http.StatusUnauthorized, "sign in required")
+			return
+		}
 	}
 	sf, err := s.Store.GetSubtitleFile(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -80,6 +84,12 @@ func (s *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.internal(w, "get subtitle", err)
 		return
+	}
+	if u != nil {
+		if mf, err := s.Store.GetMediaFile(r.Context(), sf.MediaFileID); err != nil || !u.MaySee(mf.TitleID) {
+			writeError(w, http.StatusNotFound, "no such subtitle")
+			return
+		}
 	}
 	f, err := os.OpenInRoot(s.Config.LibraryDir, filepath.FromSlash(sf.Path))
 	if err != nil {
@@ -242,6 +252,8 @@ func (s *Server) listProgress(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "list progress", err)
 		return
 	}
+	u := auth.UserFrom(r.Context())
+	ps = slices.DeleteFunc(ps, func(p *store.Progress) bool { return !u.MaySee(p.ItemID) })
 	writeJSON(w, http.StatusOK, map[string]any{"progress": ps})
 }
 
@@ -249,6 +261,10 @@ func (s *Server) saveProgress(w http.ResponseWriter, r *http.Request) {
 	item := r.PathValue("item")
 	if !itemIDPattern.MatchString(item) {
 		writeError(w, http.StatusBadRequest, "item must be an IMDb id, or tt…:season:episode")
+		return
+	}
+	if !auth.UserFrom(r.Context()).MaySee(item) {
+		writeError(w, http.StatusNotFound, "no such title")
 		return
 	}
 	var body struct {
@@ -298,6 +314,10 @@ func (s *Server) deleteProgress(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "item must be an IMDb id, or tt…:season:episode")
 		return
 	}
+	if !auth.UserFrom(r.Context()).MaySee(item) {
+		writeError(w, http.StatusNotFound, "no such title")
+		return
+	}
 	if err := s.Store.DeleteProgress(r.Context(), auth.UserFrom(r.Context()).ID, item); err != nil {
 		s.internal(w, "delete progress", err)
 		return
@@ -330,6 +350,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "list library", err)
 		return
 	}
+	files = visibleFiles(r, files)
 	tracked, err := s.trackedByIMDb(r)
 	if err != nil {
 		s.internal(w, "list titles", err)

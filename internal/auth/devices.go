@@ -103,13 +103,14 @@ func (a *Service) StartPairing(ctx context.Context, name, platform, ip string) (
 	return nil, err
 }
 
-// ApprovePairing gives the device showing code to user.
-func (a *Service) ApprovePairing(ctx context.Context, code string, userID int64) (*store.Device, error) {
+// ApprovePairing gives the device showing code to user, for a viewer or (nil)
+// the user themselves.
+func (a *Service) ApprovePairing(ctx context.Context, code string, userID int64, viewerID *int64) (*store.Device, error) {
 	c := NormaliseCode(code)
 	if len(c) != codeLen {
 		return nil, ErrUnknownCode
 	}
-	d, err := a.Store.ApprovePairing(ctx, HashToken(c), userID)
+	d, err := a.Store.ApprovePairing(ctx, HashToken(c), userID, viewerID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, ErrUnknownCode
 	}

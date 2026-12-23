@@ -11,6 +11,7 @@ export type Device = {
   lastUsedAt?: string;
   lastIp?: string;
   paired: boolean;
+  viewerId: number | null;
 };
 export type SystemInfo = {
   version: string;
@@ -366,7 +367,8 @@ export const api = {
   createKey: (name: string) => request<{ key: APIKey; secret: string }>("POST", "/auth/keys", { name }),
   deleteKey: (id: number) => request<void>("DELETE", `/auth/keys/${id}`),
   devices: () => request<{ devices: Device[] }>("GET", "/devices").then((r) => r.devices),
-  approveDevice: (code: string) => request<{ device: Device }>("POST", "/devices/approve", { code }).then((r) => r.device),
+  approveDevice: (code: string, viewerId: number | null) => request<{ device: Device }>("POST", "/devices/approve", { code, viewerId }).then((r) => r.device),
+  setDeviceViewer: (id: number, viewerId: number | null) => request<{ device: Device }>("PUT", `/devices/${id}`, { viewerId }),
   removeDevice: (id: number) => request<void>("DELETE", `/devices/${id}`),
   system: () => request<SystemInfo>("GET", "/system"),
   importSettings: (data: unknown, sections: string[], dryRun = false) =>

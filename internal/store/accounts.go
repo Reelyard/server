@@ -14,6 +14,15 @@ type User struct {
 	Username     string    `json:"username"`
 	PasswordHash string    `json:"-"`
 	CreatedAt    time.Time `json:"createdAt"`
+	// Viewer is set when the request comes from a viewer's device: ID is then
+	// the viewer's, and only what the viewer may do is allowed.
+	Viewer *Viewer `json:"-"`
+}
+
+// MaySee reports whether the user may see a library item (a film, series or
+// episode id).
+func (u *User) MaySee(itemID string) bool {
+	return u.Viewer == nil || u.Viewer.AllTitles || TitleAllowed(u.Viewer.Titles, itemID)
 }
 
 // Session is a logged-in browser session.

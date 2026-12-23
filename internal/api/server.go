@@ -131,7 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	// Signed in.
 	mux.Handle("POST /api/v1/auth/logout", s.authed(s.logout))
-	mux.Handle("GET /api/v1/auth/me", s.authed(s.me))
+	mux.Handle("GET /api/v1/auth/me", s.watching(s.me))
 	mux.Handle("POST /api/v1/auth/password", s.authed(s.changePassword))
 	mux.Handle("GET /api/v1/auth/keys", s.authed(s.listKeys))
 	mux.Handle("POST /api/v1/auth/keys", s.authed(s.createKey))
@@ -179,7 +179,21 @@ func (s *Server) Handler() http.Handler {
 
 // ---- middleware ----
 
+// authed serves a request with the account's rights. A viewer's device is
+// turned away: what it may do is listed with watching instead.
 func (s *Server) authed(h func(http.ResponseWriter, *http.Request)) http.Handler {
+	return s.watching(func(w http.ResponseWriter, r *http.Request) {
+		if auth.UserFrom(r.Context()).Viewer != nil {
+			writeError(w, http.StatusForbidden, "this device is for watching only")
+			return
+		}
+		h(w, r)
+	})
+}
+
+// watching serves a request from the account or a viewer's device. Its
+// handler must check User.MaySee for anything from the library.
+func (s *Server) watching(h func(http.ResponseWriter, *http.Request)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, err := s.Auth.Authenticate(r)
 		if err != nil {
@@ -382,7 +396,12 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, userBody{auth.UserFrom(r.Context())})
+	u := auth.UserFrom(r.Context())
+	body := map[string]any{"user": u}
+	if u.Viewer != nil {
+		body["viewer"] = map[string]any{"id": u.Viewer.ID, "name": u.Viewer.Name}
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {

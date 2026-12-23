@@ -153,6 +153,7 @@ paths:
               required: [code]
               properties:
                 code: { type: string, example: K7Q-4MD }
+                viewerId: { type: [integer, "null"], description: "The viewer who watches on it; null or left out: you, with your account's rights" }
       responses:
         "200":
           description: Approved
@@ -165,6 +166,34 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
 
   /devices/{id}:
+    put:
+      tags: [devices]
+      summary: Change who watches on a device
+      description: |
+        A viewer's device sees only the titles the viewer may see, keeps the
+        viewer's progress, and gets 403 from everything that manages Reelyard.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [viewerId]
+              properties:
+                viewerId: { type: [integer, "null"], description: "A viewer, or null for you" }
+      responses:
+        "200":
+          description: The device
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
     delete:
       tags: [devices]
       summary: Sign a device out, or turn down a pairing
@@ -191,6 +220,12 @@ paths:
                     properties:
                       id: { type: integer }
                       username: { type: string }
+                  viewer:
+                    type: object
+                    description: Only on a viewer's device, which can watch but not search, track or manage
+                    properties:
+                      id: { type: integer }
+                      name: { type: string }
         "401": { $ref: "#/components/responses/Error" }
 
   /home:
@@ -465,6 +500,7 @@ components:
         lastUsedAt: { type: string, format: date-time }
         lastIp: { type: string }
         paired: { type: boolean, description: True once the device has its token }
+        viewerId: { type: [integer, "null"], description: The viewer who watches on it }
 
     Title:
       type: object
