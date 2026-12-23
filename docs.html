@@ -454,6 +454,7 @@ echo 'new password' | reelyard reset-password --password-stdin</code></pre>
     </ol>
     <p>Codes work for 10 minutes. <strong>Settings → Apps and API</strong> lists every device and signs any of them out.</p>
     <p>A device has your account's full rights unless you pick a <a href="#viewers">viewer</a> under <strong>Who watches on it</strong>, when you approve it or later. On a viewer's device, Reelyard only gives out the titles that viewer may see, keeps the viewer's own watched marks and resume points, and refuses everything else: search, tracking, downloads and settings. Changes apply to the next thing opened; a video already playing can finish. Deleting a viewer signs their devices out. A TV can still open Reelyard's DLNA servers, so limit those too under <strong>Show on these TVs</strong>.</p>
+    <p>The Samsung TV app (0.2.0 or newer) updates itself from your server: after you update Reelyard, TVs fetch the app it carries and use it the next time the app opens. They check its signature first.</p>
     <h3 id="playback-api">Playback endpoints</h3>
     <div class="table-scroll">
     <table>
