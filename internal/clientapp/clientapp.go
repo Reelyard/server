@@ -1,15 +1,28 @@
-// Package clientapp carries the newest Reelyard app for Samsung TVs. A TV app
-// can't reinstall itself, so the one installed fetches this script from the
-// server, checks its signature and runs it from then on.
+// Package clientapp carries the newest Reelyard app, for browsers and for
+// Samsung TVs. A TV app can't reinstall itself, so the one installed fetches
+// this script from the server, checks its signature and runs it from then on.
 //
-// The files in tizen/ are built and signed in Reelyard/clients, with
-// `npm run release:tv`. Don't edit them: TVs refuse anything else.
+// The files in web/ and tizen/ are built and signed in Reelyard/clients, with
+// `npm run release`. Don't edit them: TVs refuse anything else.
 package clientapp
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
+	"io/fs"
 )
+
+//go:embed web
+var web embed.FS
+
+// Web returns the browser app's files.
+func Web() fs.FS {
+	sub, err := fs.Sub(web, "web")
+	if err != nil {
+		panic(err) // the name is a constant
+	}
+	return sub
+}
 
 // Tizen is the Samsung TV app: one script whose first line names its version.
 //

@@ -220,6 +220,9 @@ function Devices() {
           TVs, phones and computers running the Reelyard app. To add one, open the app on it and enter the code it shows here.
         </p>
         <p className="mt-1 text-sm text-muted">
+          To watch in a browser, open <a className="underline" href="/watch/" target="_blank" rel="noreferrer">{location.host}/watch</a> on that computer or phone.
+        </p>
+        <p className="mt-1 text-sm text-muted">
           On a viewer's device, only the titles that viewer may see appear, and it can't search, track or change anything in Reelyard.
           With full access it can do all you can{viewers.length ? "" : "; add viewers under Viewers to limit one"}.
         </p>
