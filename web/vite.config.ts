@@ -7,5 +7,5 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: { outDir: "dist", emptyOutDir: true, sourcemap: false },
-  server: { proxy: { "/api": "http://localhost:8787" } },
+  server: { proxy: { "/api": "http://localhost:8787", "/watch": "http://localhost:8787" } },
 });

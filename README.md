@@ -256,6 +256,8 @@ points, and refuses everything else: search, tracking, downloads and settings. C
 the next thing opened; a video already playing can finish. Deleting a viewer signs their devices out.
 A TV can still open Reelyard's DLNA servers, so limit those too under **Show on these TVs**.
 
+To watch in a browser, open `http://<your server>:8787/watch` and approve it like any other device.
+
 The Samsung TV app (0.2.0 or newer) updates itself from your server: after you update Reelyard, TVs
 fetch the app it carries and use it the next time the app opens. They check its signature first.
 

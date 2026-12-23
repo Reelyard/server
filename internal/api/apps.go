@@ -6,9 +6,13 @@ import (
 	"github.com/reelyard/server/internal/clientapp"
 )
 
-// The newest TV app, for the ones already installed to update themselves
-// from. Public: it is the same for everyone, and signed.
+// The Reelyard app itself. Public: it is the same for everyone, and pairs like
+// any other device before it shows anything.
 func (s *Server) routesApps(mux *http.ServeMux) {
+	// For browsers. /watch goes to /watch/.
+	mux.Handle("/watch/", http.StripPrefix("/watch", uiHandler(clientapp.Web())))
+
+	// For the TV apps already installed, which update themselves from it.
 	mux.HandleFunc("GET /api/v1/apps/tizen", func(w http.ResponseWriter, r *http.Request) {
 		info, err := clientapp.TizenInfo()
 		if err != nil {
