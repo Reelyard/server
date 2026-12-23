@@ -180,6 +180,9 @@ export type NewDownload = {
 export type SubtitleFile = { id: number; mediaFileId: number; lang: string; path: string; source: string; createdAt: string; shiftMs: number };
 export type SubTrack = { stream: number; codec: string; lang: string; title?: string; text: boolean; forced?: boolean; hearingImpaired?: boolean };
 export type SubtitleOffer = { key: string; supplier: string; sourceId: string; lang: string; inUse: boolean };
+export type AudioTrack = { lang: string; default: boolean; codec: string; channels: number; title?: string };
+export type AudioJob = { state: "queued" | "copying" | "waiting" | "failed"; percent?: number; error?: string };
+export type FileAudio = { file: MediaFile; audio: { tracks: AudioTrack[]; version: string; problem?: string }; job: AudioJob | null };
 export type SubtitleChange = { file: MediaFile; firstLine?: { at: number; text: string } };
 export type MediaFile = {
   id: number;
@@ -446,6 +449,9 @@ export const api = {
   uploadSubtitle: (id: number, lang: string, file: File) => request<SubtitleChange>("POST", `/files/${id}/subtitles/upload?lang=${encodeURIComponent(lang)}`, file),
   moveSubtitle: (id: number, sub: number, shiftMs: number) => request<SubtitleChange>("PUT", `/files/${id}/subtitles/${sub}`, { shiftMs }),
   deleteSubtitle: (id: number, sub: number) => request<SubtitleChange>("DELETE", `/files/${id}/subtitles/${sub}`),
+  audio: (id: number) => request<FileAudio>("GET", `/files/${id}/audio`),
+  changeAudio: (id: number, version: string, keep: number[]) => request<FileAudio>("POST", `/files/${id}/audio`, { version, keep }),
+  stopAudio: (id: number) => request<FileAudio>("DELETE", `/files/${id}/audio`),
   activity: (limit = 200) => request<{ activity: Activity[] }>("GET", `/activity?limit=${limit}`).then((r) => r.activity),
   librarySettings: () => request<{ settings: LibrarySettings; libraryDir: string }>("GET", "/settings/library"),
   saveLibrarySettings: (s: Partial<LibrarySettings>) => request<{ settings: LibrarySettings; libraryDir: string }>("PUT", "/settings/library", s),

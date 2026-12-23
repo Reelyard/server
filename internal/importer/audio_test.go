@@ -2,6 +2,7 @@ package importer
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -55,10 +56,10 @@ func TestRemuxArgs(t *testing.T) {
 		Streams:     []string{"video", "audio", "audio", "subtitle", "audio", "attachment"},
 		AudioTracks: []AudioTrack{{Lang: "en", Default: true}, {Lang: "fr"}, {Lang: "pt"}},
 	}
-	got := remuxArgs("in.mkv", "out.mkv", pr, 2)
+	got := remuxArgs("in.mkv", "out.mkv", pr, firstOf(pr.AudioTracks, 2))
 	want := []string{"-nostdin", "-v", "error", "-y", "-i", "in.mkv",
 		"-map", "0:0", "-map", "0:4", "-map", "0:1", "-map", "0:2", "-map", "0:3", "-map", "0:5",
-		"-c", "copy", "-max_muxing_queue_size", "9999", "-disposition:a:0", "default", "-disposition:a:1", "0", "out.mkv"}
+		"-c", "copy", "-strict", "unofficial", "-max_muxing_queue_size", "9999", "-disposition:a:0", "+default", "-disposition:a:1", "-default", "out.mkv"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("remuxArgs =\n%v\nwant\n%v", got, want)
 	}
@@ -113,7 +114,7 @@ func TestPlaceAudioFirst(t *testing.T) {
 		t.Fatalf("placeAudioFirst = %q, %q, %q, %v", method, lead, note, err)
 	}
 	got, _, _ := ProbeFile(ctx, dst)
-	want := []AudioTrack{{Lang: "pt", Default: true}, {Lang: "en"}, {Lang: "fr"}}
+	want := []AudioTrack{{Lang: "pt", Default: true, Codec: "mp2", Channels: 1}, {Lang: "en", Codec: "mp2", Channels: 1}, {Lang: "fr", Codec: "mp2", Channels: 1}}
 	if !slices.Equal(got.AudioTracks, want) || got.VideoCodec != "mpeg4" {
 		t.Fatalf("library file tracks = %+v (video %q)", got.AudioTracks, got.VideoCodec)
 	}
@@ -229,5 +230,78 @@ func TestImportAudioFirst(t *testing.T) {
 	files, _ = st.ListMediaFiles(ctx, "tt0063350")
 	if len(files) != 1 || files[0].Method != MethodHardlink {
 		t.Fatalf("with the setting off: %+v", files)
+	}
+}
+
+func TestChangeAudio(t *testing.T) {
+	ctx := context.Background()
+	for _, ext := range []string{".mkv", ".mp4"} {
+		t.Run(ext, func(t *testing.T) {
+			dir := t.TempDir()
+			raw, dl, lib := filepath.Join(dir, "raw"+ext), filepath.Join(dir, "dl"+ext), filepath.Join(dir, "lib")
+			makeVideo(t, raw, "eng", "por", "fra")
+			// Chapters: an MP4 keeps them in a data stream.
+			meta := filepath.Join(dir, "meta")
+			os.WriteFile(meta, []byte(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Two\n"), 0o644)
+			if out, err := exec.Command("ffmpeg", "-v", "error", "-i", raw, "-i", meta, "-map", "0", "-map_metadata", "1", "-c", "copy", dl).CombinedOutput(); err != nil {
+				t.Fatalf("%v %s", err, out)
+			}
+			os.MkdirAll(lib, 0o755)
+			file := filepath.Join(lib, "A"+ext)
+			if err := os.Link(dl, file); err != nil {
+				t.Skip("no hardlinks here")
+			}
+			before, _ := os.ReadFile(dl)
+			st, err := store.Open(ctx, filepath.Join(dir, "h.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			mf, err := st.UpsertMediaFile(ctx, &store.MediaFile{TitleType: "movie", TitleID: "tt1", Path: "A" + ext, Size: int64(len(before)), Method: MethodHardlink, OSHash: "abc"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := ReadAudio(ctx, file)
+			if err != nil || info.Problem != "" || len(info.Tracks) != 3 {
+				t.Fatalf("ReadAudio = %+v, %v", info, err)
+			}
+			for _, keep := range [][]int{nil, {0, 1, 2}, {3}, {-1}, {1, 1}} {
+				if info.Check(keep) == nil {
+					t.Errorf("Check(%v) passed", keep)
+				}
+			}
+			// Refused at the last moment: nothing changes.
+			no := errors.New("no")
+			if err := ChangeAudio(ctx, st, lib, mf, info.Version, []int{1, 0}, nil, func(context.Context) error { return no }); err != no {
+				t.Fatalf("not ready: %v", err)
+			}
+			if b, _ := os.ReadFile(file); string(b) != string(before) {
+				t.Fatal("the file changed")
+			}
+			if err := ChangeAudio(ctx, st, lib, mf, info.Version, []int{1, 0}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			got, _, err := ProbeFile(ctx, file)
+			if err != nil || len(got.AudioTracks) != 2 || got.AudioTracks[0].Lang != "pt" || !got.AudioTracks[0].Default || got.AudioTracks[1].Lang != "en" || got.AudioTracks[1].Default {
+				t.Fatalf("tracks now: %+v, %v", got.AudioTracks, err)
+			}
+			if out, _ := exec.Command("ffprobe", "-v", "error", "-show_chapters", "-of", "csv", file).Output(); strings.Count(string(out), "chapter") != 2 {
+				t.Errorf("chapters: %s", out)
+			}
+			if b, _ := os.ReadFile(dl); string(b) != string(before) {
+				t.Fatal("the download changed")
+			}
+			if left, _ := filepath.Glob(filepath.Join(lib, ".reelyard-*")); len(left) != 0 {
+				t.Fatalf("temp files left: %v", left)
+			}
+			fi, _ := os.Stat(file)
+			now, _ := st.GetMediaFile(ctx, mf.ID)
+			if now.Size != fi.Size() || now.Method != MethodRemux || !slices.Equal(now.AudioLangs, []string{"pt", "en"}) || now.OSHash != "abc" {
+				t.Errorf("row now: %+v", now)
+			}
+			if err := ChangeAudio(ctx, st, lib, mf, info.Version, []int{1, 0}, nil, nil); err != ErrFileChanged {
+				t.Errorf("asked about the old file: %v", err)
+			}
+		})
 	}
 }

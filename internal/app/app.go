@@ -99,8 +99,10 @@ func (a *App) Start(ctx context.Context) error {
 		SubtitleLangsFor: trk.SubtitleLangs, CheckAudio: trk.CheckAudio, AudioLangsFor: trk.AudioLangs, AfterImport: trk.Kick,
 		OnImported: media.Kick,
 	})
+	readers := &importer.Readers{}
 	a.dlna = dlna.New(ctx, dlna.Options{
-		Store: st, LibraryDir: a.Config.LibraryDir, Log: a.Log, ExcludeInterface: a.Config.BindInterface,
+		Reading: readers.Start,
+		Store:   st, LibraryDir: a.Config.LibraryDir, Log: a.Log, ExcludeInterface: a.Config.BindInterface,
 		SubtitleLangs: func() []string { return importer.LoadSettings(context.Background(), st).SubtitleLangs },
 	})
 	eng.OnComplete(imp.Enqueue)
@@ -116,6 +118,7 @@ func (a *App) Start(ctx context.Context) error {
 		Bus:          bus,
 		DLNA:         a.dlna,
 		MediaServers: media,
+		Readers:      readers,
 		Restart:      a.Restart,
 		Updates:      upd,
 	}

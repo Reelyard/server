@@ -38,6 +38,7 @@ func (s *Server) routesClients(mux *http.ServeMux) {
 	s.routesWatch(mux)
 	s.routesApps(mux)
 	s.routesSubtitles(mux)
+	s.routesAudio(mux)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 		_, _ = w.Write(openAPI)
@@ -325,6 +326,7 @@ func (s *Server) serveLibraryFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	defer s.Readers.Start(mf.Path)()
 	st, err := f.Stat()
 	if err != nil || st.IsDir() {
 		writeError(w, http.StatusGone, "this file is missing from the library folder")

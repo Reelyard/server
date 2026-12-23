@@ -56,6 +56,8 @@ type Server struct {
 	// Restart restarts Reelyard (set when it runs as a service); nil otherwise.
 	Restart func()
 	Log     *slog.Logger
+	// Readers knows which library files are being watched (shared with DLNA).
+	Readers *importer.Readers
 	started time.Time
 
 	closeOnce sync.Once
@@ -64,6 +66,7 @@ type Server struct {
 	browse    browseCache
 	alts      *altCache
 	extracts  extracts
+	audioJobs audioJobs
 	id        string
 }
 
@@ -114,6 +117,9 @@ func (s *Server) Handler() http.Handler {
 	}
 	s.started = time.Now()
 	s.closing = make(chan struct{})
+	if s.Readers == nil {
+		s.Readers = &importer.Readers{}
+	}
 	s.alts = newAltCache()
 	signer, err := auth.NewStreamSigner(context.Background(), s.Store)
 	if err != nil {

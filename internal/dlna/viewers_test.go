@@ -94,8 +94,13 @@ func TestViewerServer(t *testing.T) {
 	if w := send(tv, httptest.NewRequest("GET", "/res?path="+url.QueryEscape(film), nil)); w.Code != http.StatusNotFound {
 		t.Fatalf("hidden stream: %d", w.Code)
 	}
+	var read []string // so a file being watched isn't replaced
+	s.opts.Reading = func(rel string) func() { return func() { read = append(read, rel) } }
 	if w := send(tv, httptest.NewRequest("GET", "/res?path="+url.QueryEscape(episode), nil)); w.Code != http.StatusOK {
 		t.Fatalf("allowed stream: %d", w.Code)
+	}
+	if len(read) != 1 || read[0] != episode {
+		t.Fatalf("noted as read: %v", read)
 	}
 	if w := send(tv, soapRequest("X_SetBookmark", `<ObjectID>`+url.QueryEscape(film)+`</ObjectID><PosSecond>60</PosSecond>`)); w.Code != http.StatusInternalServerError {
 		t.Fatalf("bookmark on a hidden file: %d", w.Code)
