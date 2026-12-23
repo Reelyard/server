@@ -52,6 +52,9 @@ type Options struct {
 	// ExcludeInterface is never announced on (the VPN interface torrents
 	// are bound to: the library shouldn't be offered there).
 	ExcludeInterface string
+	// Reading, when set, hears that a library file is being read, until the
+	// returned func is called.
+	Reading func(rel string) func()
 }
 
 // Status describes the running server.
@@ -475,6 +478,9 @@ func (s *Server) front(r *running) http.Handler {
 			r.thumbs.serve(w, req, r.root, s.opts.LibraryDir)
 			return
 		case "/res":
+			if rel := cleanRel(req.URL.Query().Get("path")); s.opts.Reading != nil && rel != "" {
+				defer s.opts.Reading(rel)()
+			}
 			if req.Header.Get("getCaptionInfo.sec") != "" {
 				if _, ok := s.findSubtitle(r.root, req.URL.Query().Get("path")); ok {
 					u := url.URL{Scheme: "http", Host: req.Host, Path: "/subtitle", RawQuery: url.Values{"path": {req.URL.Query().Get("path")}}.Encode()}

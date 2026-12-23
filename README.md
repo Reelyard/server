@@ -225,6 +225,12 @@ Subtitles inside the video are listed there too, and Reelyard's apps can show th
 text (needs `ffmpeg`; the first time, Reelyard has to read the whole video, which can take a few
 minutes). Ones made of pictures, as on Blu-rays and DVDs, can't be shown in the apps.
 
+To change the audio of a video you already have, choose **Manage audio** next to it: pick the
+track that plays first, or remove languages you don't want. Reelyard writes a new copy without
+re-encoding, checks it, and only then puts it in place of the old one, once nobody is watching.
+That needs `ffmpeg` and room for a second copy. A download that's still kept for sharing isn't
+changed. Removed tracks can't be put back. Works with MKV, WebM, MP4, M4V and MOV files.
+
 ## Forgot the password?
 
 ```sh

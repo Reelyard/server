@@ -2,10 +2,12 @@ package importer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,8 +15,8 @@ import (
 	"github.com/reelyard/server/internal/lang"
 )
 
-// MethodRemux is a library copy whose audio tracks were reordered so the
-// preferred language plays first.
+// MethodRemux is a library copy whose audio tracks were reordered, or some
+// of them removed.
 const MethodRemux = "remux"
 
 // remuxExts are containers whose default-track flag players respect.
@@ -71,10 +73,22 @@ func sameBase(a, b string) bool {
 	return x == y
 }
 
-// remuxArgs builds the ffmpeg arguments that copy every stream of src to
-// out unchanged, except that audio track pick comes first among the audio
-// tracks and is the only one marked default.
-func remuxArgs(src, out string, pr Probe, pick int) []string {
+// firstOf is every audio track's place, with pick moved to the front.
+func firstOf(tracks []AudioTrack, pick int) []int {
+	keep := []int{pick}
+	for i := range tracks {
+		if i != pick {
+			keep = append(keep, i)
+		}
+	}
+	return keep
+}
+
+// remuxArgs builds the ffmpeg arguments that copy src to out unchanged,
+// except that its audio tracks are the ones in keep, in that order, and only
+// the first is marked default. Data streams are left out: in MP4 they hold
+// the chapters, which ffmpeg writes again itself.
+func remuxArgs(src, out string, pr Probe, keep []int) []string {
 	args := []string{"-nostdin", "-v", "error", "-y", "-i", src}
 	var audio []int // global index of each audio stream
 	for g, typ := range pr.Streams {
@@ -84,38 +98,40 @@ func remuxArgs(src, out string, pr Probe, pick int) []string {
 	}
 	placed := false
 	for g, typ := range pr.Streams {
-		if typ == "audio" {
-			if !placed {
-				args = append(args, "-map", "0:"+strconv.Itoa(audio[pick]))
-				placed = true
+		switch {
+		case typ == "data" || typ == "audio" && placed:
+		case typ == "audio":
+			placed = true
+			for _, k := range keep {
+				args = append(args, "-map", "0:"+strconv.Itoa(audio[k]))
 			}
-			if g == audio[pick] {
-				continue
-			}
+		default:
+			args = append(args, "-map", "0:"+strconv.Itoa(g))
 		}
-		args = append(args, "-map", "0:"+strconv.Itoa(g))
 	}
-	args = append(args, "-c", "copy", "-max_muxing_queue_size", "9999", "-disposition:a:0", "default")
-	// Output audio order: pick, then the rest in their old order. Clear
-	// the default flag on the others, leaving their other flags alone.
-	n := 1
-	for i, t := range pr.AudioTracks {
-		if i == pick {
-			continue
+	// Without "unofficial", ffmpeg drops Dolby Vision's description of the video.
+	args = append(args, "-c", "copy", "-strict", "unofficial", "-max_muxing_queue_size", "9999", "-disposition:a:0", "+default")
+	// Clear the default flag on the others, leaving their other flags alone.
+	for n, k := range keep {
+		if n > 0 && pr.AudioTracks[k].Default {
+			args = append(args, "-disposition:a:"+strconv.Itoa(n), "-default")
 		}
-		if t.Default {
-			args = append(args, "-disposition:a:"+strconv.Itoa(n), "0")
-		}
-		n++
 	}
 	return append(args, out)
 }
 
-// remuxAudioFirst writes dst as a copy of src with track pick first and
-// default. A half-written file never appears under dst.
-func remuxAudioFirst(ctx context.Context, ffmpeg, src, dst string, pr Probe, pick int) error {
-	if len(pr.Streams) == 0 || pick < 0 || pick >= len(pr.AudioTracks) {
-		return fmt.Errorf("no audio track %d", pick)
+// remuxAudio writes a copy of src next to dst with the audio tracks in keep,
+// checks it, and puts it at dst. A half-written file never appears under dst.
+// started, when set, hears the name of the copy; ready, when set, is waited
+// for before dst is replaced.
+func remuxAudio(ctx context.Context, ffmpeg, src, dst string, pr Probe, keep []int, started func(string), ready func(context.Context) error) error {
+	if len(pr.Streams) == 0 || len(keep) == 0 {
+		return errors.New("no audio track to keep")
+	}
+	for i, k := range keep {
+		if k < 0 || k >= len(pr.AudioTracks) || slices.Contains(keep[:i], k) {
+			return fmt.Errorf("no audio track %d", k)
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
@@ -126,9 +142,12 @@ func remuxAudioFirst(ctx context.Context, ffmpeg, src, dst string, pr Probe, pic
 	}
 	tmp.Close()
 	defer os.Remove(tmp.Name())
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
+	if started != nil {
+		started(tmp.Name())
+	}
+	fctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpeg, remuxArgs(src, tmp.Name(), pr, pick)...)
+	cmd := exec.CommandContext(fctx, ffmpeg, remuxArgs(src, tmp.Name(), pr, keep)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		msg := strings.TrimSpace(string(out))
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
@@ -140,17 +159,40 @@ func remuxAudioFirst(ctx context.Context, ffmpeg, src, dst string, pr Probe, pic
 		return fmt.Errorf("ffmpeg: %s", msg)
 	}
 	// Check the result before it replaces anything.
-	got, ok, err := ProbeFile(ctx, tmp.Name())
-	if ok && err == nil {
-		if len(got.AudioTracks) != len(pr.AudioTracks) || len(got.Streams) != len(pr.Streams) {
-			return fmt.Errorf("the rewritten file has %d streams instead of %d", len(got.Streams), len(pr.Streams))
+	got, ok, err := ProbeFile(fctx, tmp.Name())
+	if err != nil {
+		return fmt.Errorf("the rewritten file can't be read: %w", err)
+	}
+	if ok {
+		want := withoutData(pr.Streams) - len(pr.AudioTracks) + len(keep)
+		if n := withoutData(got.Streams); len(got.AudioTracks) != len(keep) || n != want {
+			return fmt.Errorf("the rewritten file has %d streams instead of %d", n, want)
+		}
+		for i, k := range keep {
+			if a, b := got.AudioTracks[i], pr.AudioTracks[k]; a.Lang != b.Lang || a.Codec != b.Codec || a.Channels != b.Channels {
+				return errors.New("the rewritten file's audio tracks aren't the expected ones")
+			}
 		}
 		if d := got.DurationSec - pr.DurationSec; d > 2 || d < -2 {
 			return fmt.Errorf("the rewritten file is %ds long instead of %ds", got.DurationSec, pr.DurationSec)
 		}
 	}
 	_ = os.Chmod(tmp.Name(), 0o644)
+	if ready != nil {
+		if err := ready(ctx); err != nil {
+			return err
+		}
+	}
 	return os.Rename(tmp.Name(), dst)
+}
+
+func withoutData(streams []string) (n int) {
+	for _, t := range streams {
+		if t != "data" {
+			n++
+		}
+	}
+	return n
 }
 
 // placeAudioFirst puts src at dst like Place, but when the file has
@@ -188,7 +230,7 @@ func placeAudioFirst(ctx context.Context, src, dst string, pr Probe, prefs []str
 			return method, "", fmt.Sprintf("couldn't put the %s audio first (%v)", lang.Name(lead), rerr), err
 		}
 	}
-	if rerr := remuxAudioFirst(ctx, ffmpeg, src, dst, pr, pick); rerr != nil {
+	if rerr := remuxAudio(ctx, ffmpeg, src, dst, pr, firstOf(pr.AudioTracks, pick), nil, nil); rerr != nil {
 		if ctx.Err() != nil {
 			return "", "", "", ctx.Err()
 		}

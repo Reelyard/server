@@ -179,6 +179,14 @@ func (s *Store) SetMediaProbe(ctx context.Context, id int64, videoCodec string, 
 	return err
 }
 
+// SetMediaAudio records a file rewritten with other audio tracks. Its
+// OpenSubtitles hash stays the original's, which subtitles are looked up by.
+func (s *Store) SetMediaAudio(ctx context.Context, id, size int64, method string, audioLangs, audioCodecs, embeddedSubs []string, subTracks []SubTrack) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE media_files SET size = ?, method = ?, audio_langs = ?, audio_codecs = ?, embedded_subs = ?, sub_tracks = ? WHERE id = ?`,
+		size, method, jsonList(audioLangs), jsonList(audioCodecs), jsonList(embeddedSubs), trackList(subTracks), id)
+	return err
+}
+
 // UpsertMediaFile stores a media file, replacing a row with the same path.
 func (s *Store) UpsertMediaFile(ctx context.Context, m *MediaFile) (*MediaFile, error) {
 	_, err := s.DB.ExecContext(ctx,

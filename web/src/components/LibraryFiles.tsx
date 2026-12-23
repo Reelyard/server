@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type MediaFile, type SubtitleResult } from "../api";
 import { bytes, episodeCode, langName } from "../format";
+import Audio from "./Audio";
 import Subtitles from "./Subtitles";
 
 const RESULT_TEXT: Record<SubtitleResult["status"], string> = {
@@ -15,7 +16,7 @@ function FileRow({ f, onChange }: { f: MediaFile; onChange: (f: MediaFile) => vo
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<SubtitleResult[] | null>(null);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"" | "audio" | "subs">("");
   const [, s, e] = f.titleId.split(":");
   const parts = f.path.split("/");
 
@@ -44,7 +45,7 @@ function FileRow({ f, onChange }: { f: MediaFile; onChange: (f: MediaFile) => vo
           <p className="truncate font-mono text-xs text-muted" title={f.path}>{parts.slice(0, -1).join("/")}/</p>
         </div>
         <span className="shrink-0 text-xs tabular-nums text-muted">
-          {[f.resolution, f.videoCodec, bytes(f.size), f.method === "hardlink" ? "linked (no extra space)" : f.method === "remux" ? "copied, preferred audio first" : "copied"].filter(Boolean).join(" · ")}
+          {[f.resolution, f.videoCodec, bytes(f.size), f.method === "hardlink" ? "linked (no extra space)" : f.method === "remux" ? "copied, audio tracks changed" : "copied"].filter(Boolean).join(" · ")}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -57,9 +58,10 @@ function FileRow({ f, onChange }: { f: MediaFile; onChange: (f: MediaFile) => vo
           <span key={sub.id} className="rounded bg-ok-soft px-1.5 py-0.5 text-ok" title={`${sub.path} · from ${sub.source}`}>{langName(sub.lang)}</span>
         ))}
         {f.embeddedSubs.length === 0 && f.subtitles.length === 0 && <span className="text-muted">none yet</span>}
-        <span className="ml-auto flex gap-1.5">
+        <span className="ml-auto flex flex-wrap gap-1.5">
           <button className="btn-ghost py-1" disabled={busy} onClick={findSubs}>{busy ? "Looking…" : "Find missing"}</button>
-          <button className="btn-ghost py-1" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : "Manage subtitles"}</button>
+          <button className="btn-ghost py-1" aria-expanded={open === "subs"} onClick={() => setOpen(open === "subs" ? "" : "subs")}>{open === "subs" ? "Close subtitles" : "Manage subtitles"}</button>
+          <button className="btn-ghost py-1" aria-expanded={open === "audio"} onClick={() => setOpen(open === "audio" ? "" : "audio")}>{open === "audio" ? "Close audio" : "Manage audio"}</button>
         </span>
       </div>
       {results && (
@@ -68,7 +70,8 @@ function FileRow({ f, onChange }: { f: MediaFile; onChange: (f: MediaFile) => vo
         </p>
       )}
       {error && <p role="alert" className="text-xs text-bad">{error}</p>}
-      {open && <Subtitles f={f} onChange={onChange} />}
+      {open === "subs" && <Subtitles f={f} onChange={onChange} />}
+      {open === "audio" && <Audio f={f} onChange={onChange} />}
     </li>
   );
 }

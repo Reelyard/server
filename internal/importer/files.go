@@ -194,8 +194,11 @@ type Probe struct {
 
 // AudioTrack is one audio stream.
 type AudioTrack struct {
-	Lang    string // normalized; "" when untagged
-	Default bool
+	Lang     string `json:"lang"` // normalized; "" when untagged
+	Default  bool   `json:"default"`
+	Codec    string `json:"codec"`
+	Channels int    `json:"channels"`
+	Title    string `json:"title,omitempty"`
 }
 
 // ProbeFile runs ffprobe if it is installed. ok is false when it isn't.
@@ -216,6 +219,7 @@ func ProbeFile(ctx context.Context, p string) (pr Probe, ok bool, err error) {
 			CodecName string `json:"codec_name"`
 			Width     int    `json:"width"`
 			Height    int    `json:"height"`
+			Channels  int    `json:"channels"`
 			Tags      struct {
 				Language string `json:"language"`
 				Title    string `json:"title"`
@@ -251,7 +255,8 @@ func ProbeFile(ctx context.Context, p string) (pr Probe, ok bool, err error) {
 			if l != "" {
 				pr.AudioLangs = lang.Merge(pr.AudioLangs, []string{l})
 			}
-			pr.AudioTracks = append(pr.AudioTracks, AudioTrack{Lang: l, Default: s.Disposition.Default == 1})
+			pr.AudioTracks = append(pr.AudioTracks, AudioTrack{Lang: l, Default: s.Disposition.Default == 1,
+				Codec: s.CodecName, Channels: s.Channels, Title: s.Tags.Title})
 		case "subtitle":
 			if l != "" {
 				pr.EmbeddedSubs = lang.Merge(pr.EmbeddedSubs, []string{l})
