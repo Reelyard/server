@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type APIKey, type BlockedRelease, type Device, type DownloadSettings, type Language, type NetworkStatus, type User } from "../api";
+import { api, type APIKey, type BlockedRelease, type Device, type DownloadSettings, type Language, type NetworkStatus, type User, type Viewer } from "../api";
 import { DlnaOptions, MediaServers } from "../components/Playback";
 import { Viewers } from "../components/Viewers";
 import { AddonLinks } from "../components/AddonLinks";
@@ -155,10 +155,13 @@ function Devices() {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [approved, setApproved] = useState("");
+  const [viewers, setViewers] = useState<Viewer[]>([]);
+  const [who, setWho] = useState<number | null>(null);
 
   const reload = () => api.devices().then(setDevices).catch((e) => setError(e.message));
   useEffect(() => {
     reload();
+    api.viewers().then(setViewers).catch((e) => setError(e.message));
     // A device waiting for its code to be entered appears without a reload.
     const t = window.setInterval(reload, 5000);
     return () => window.clearInterval(t);
@@ -169,7 +172,7 @@ function Devices() {
     setError("");
     setApproved("");
     try {
-      const d = await api.approveDevice(code);
+      const d = await api.approveDevice(code, who);
       setApproved(d.name);
       setCode("");
       reload();
@@ -177,6 +180,24 @@ function Devices() {
       setError(err instanceof Error ? err.message : "Couldn't approve the device.");
     }
   }
+
+  async function assign(d: Device, viewerId: number | null) {
+    setError("");
+    try {
+      await api.setDeviceViewer(d.id, viewerId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't change who watches on it.");
+    }
+    reload();
+  }
+
+  const people = (
+    <>
+      <option value="">You (full access)</option>
+      {viewers.map((v) => <option key={v.id} value={v.id}>{v.name}{v.allTitles ? "" : " (chosen titles)"}</option>)}
+    </>
+  );
+  const picked = (value: string) => (value ? Number(value) : null);
 
   async function remove(d: Device) {
     setError("");
@@ -198,6 +219,10 @@ function Devices() {
         <p className="text-sm text-muted">
           TVs, phones and computers running the Reelyard app. To add one, open the app on it and enter the code it shows here.
         </p>
+        <p className="mt-1 text-sm text-muted">
+          On a viewer's device, only the titles that viewer may see appear, and it can't search, track or change anything in Reelyard.
+          With full access it can do all you can{viewers.length ? "" : "; add viewers under Viewers to limit one"}.
+        </p>
       </div>
       <form onSubmit={approve} className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1">
@@ -213,6 +238,12 @@ function Devices() {
             onChange={(e) => setCode(e.target.value)}
           />
         </div>
+        {viewers.length > 0 && (
+          <div>
+            <label className="label" htmlFor="device-viewer">Who watches on it</label>
+            <select id="device-viewer" className="input" value={who ?? ""} onChange={(e) => setWho(picked(e.target.value))}>{people}</select>
+          </div>
+        )}
         <button className="btn-primary" disabled={code.replace(/[^a-z0-9]/gi, "").length !== 6}>Approve</button>
       </form>
       {approved && <p className="rounded-lg bg-ok-soft px-3 py-2 text-sm text-ok">Approved {approved}. It signs in within a few seconds.</p>}
@@ -225,6 +256,9 @@ function Devices() {
                 {d.platform && <span className="text-muted"> · {platformNames[d.platform] ?? d.platform}</span>}
                 <span className="block text-xs text-muted">{status(d)}</span>
               </span>
+              {d.approvedAt && viewers.length > 0 && (
+                <select className="input ml-auto w-auto py-1" aria-label={`Who watches on ${d.name}`} value={d.viewerId ?? ""} onChange={(e) => assign(d, picked(e.target.value))}>{people}</select>
+              )}
               <button className="btn-danger py-1" onClick={() => remove(d)}>{d.paired ? "Sign out" : d.approvedAt ? "Remove" : "Turn down"}</button>
             </li>
           ))}

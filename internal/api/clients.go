@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,12 +28,13 @@ func (s *Server) routesClients(mux *http.ServeMux) {
 	mux.HandleFunc(pairingRoutes[1], s.collectDeviceToken)
 	mux.Handle("GET /api/v1/devices", s.authed(s.listDevices))
 	mux.Handle("POST /api/v1/devices/approve", s.authed(s.approveDevice))
+	mux.Handle("PUT /api/v1/devices/{id}", s.authed(s.putDevice))
 	mux.Handle("DELETE /api/v1/devices/{id}", s.authed(s.deleteDevice))
 
-	mux.Handle("POST /api/v1/library/{id}/play", s.authed(s.playLink))
+	mux.Handle("POST /api/v1/library/{id}/play", s.watching(s.playLink))
 	mux.HandleFunc("GET /api/v1/play/{id}", s.serveLibraryFile) // signed link or signed in
-	mux.Handle("GET /api/v1/library/titles", s.authed(s.libraryTitles))
-	mux.Handle("GET /api/v1/library/titles/{imdb}", s.authed(s.libraryTitle))
+	mux.Handle("GET /api/v1/library/titles", s.watching(s.libraryTitles))
+	mux.Handle("GET /api/v1/library/titles/{imdb}", s.watching(s.libraryTitle))
 	s.routesWatch(mux)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
@@ -136,18 +138,66 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) approveDevice(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Code string `json:"code"`
+		Code     string `json:"code"`
+		ViewerID *int64 `json:"viewerId"`
 	}
-	if !decode(w, r, &body) {
+	if !decode(w, r, &body) || !s.viewerExists(w, r, body.ViewerID) {
 		return
 	}
-	d, err := s.Auth.ApprovePairing(r.Context(), body.Code, auth.UserFrom(r.Context()).ID)
+	d, err := s.Auth.ApprovePairing(r.Context(), body.Code, auth.UserFrom(r.Context()).ID, body.ViewerID)
 	if errors.Is(err, auth.ErrUnknownCode) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
 	if err != nil {
 		s.internal(w, "approve device", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": d})
+}
+
+// viewerExists answers the request itself when id names no viewer.
+func (s *Server) viewerExists(w http.ResponseWriter, r *http.Request, id *int64) bool {
+	if id == nil {
+		return true
+	}
+	_, err := s.Store.GetViewer(r.Context(), *id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusBadRequest, "no such viewer")
+	case err != nil:
+		s.internal(w, "get viewer", err)
+	}
+	return err == nil
+}
+
+// putDevice changes who watches on a device.
+func (s *Server) putDevice(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	// A body without viewerId is refused: read as null it would hand a
+	// viewer's device the account's rights.
+	var body map[string]*int64
+	if !decode(w, r, &body) {
+		return
+	}
+	viewer, ok := body["viewerId"]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "say who watches on it: viewerId, or null for you")
+		return
+	}
+	if !s.viewerExists(w, r, viewer) {
+		return
+	}
+	d, err := s.Store.SetDeviceViewer(r.Context(), auth.UserFrom(r.Context()).ID, id, viewer)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no such device")
+		return
+	}
+	if err != nil {
+		s.internal(w, "set device viewer", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"device": d})
@@ -193,7 +243,7 @@ func (s *Server) playLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mf, err := s.Store.GetMediaFile(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && !auth.UserFrom(r.Context()).MaySee(mf.TitleID) {
 		writeError(w, http.StatusNotFound, "no such library file")
 		return
 	}
@@ -246,17 +296,21 @@ func (s *Server) serveLibraryFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	var u *store.User // nil: a signed link, made for someone who may see it
 	if q.Get("sig") != "" {
 		if !s.links.Valid(id, q.Get("exp"), q.Get("sig")) {
 			writeError(w, http.StatusForbidden, "this link has expired; ask for a new one")
 			return
 		}
-	} else if _, err := s.Auth.Authenticate(r); err != nil {
-		writeError(w, http.StatusUnauthorized, "sign in required")
-		return
+	} else {
+		var err error
+		if u, err = s.Auth.Authenticate(r); err != nil {
+			writeError(w, http.StatusUnauthorized, "sign in required")
+			return
+		}
 	}
 	mf, err := s.Store.GetMediaFile(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && u != nil && !u.MaySee(mf.TitleID) {
 		writeError(w, http.StatusNotFound, "no such library file")
 		return
 	}
@@ -386,12 +440,19 @@ func (s *Server) trackedByIMDb(r *http.Request) (map[string]store.Title, error) 
 	return m, nil
 }
 
+// visibleFiles keeps the files the signed-in user may see.
+func visibleFiles(r *http.Request, files []*store.MediaFile) []*store.MediaFile {
+	u := auth.UserFrom(r.Context())
+	return slices.DeleteFunc(files, func(f *store.MediaFile) bool { return !u.MaySee(f.TitleID) })
+}
+
 func (s *Server) libraryTitles(w http.ResponseWriter, r *http.Request) {
 	files, err := s.Store.ListMediaFiles(r.Context(), "")
 	if err != nil {
 		s.internal(w, "list library", err)
 		return
 	}
+	files = visibleFiles(r, files)
 	tracked, err := s.trackedByIMDb(r)
 	if err != nil {
 		s.internal(w, "list titles", err)
@@ -415,6 +476,7 @@ func (s *Server) libraryTitle(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "list library", err)
 		return
 	}
+	files = visibleFiles(r, files)
 	if len(files) == 0 {
 		writeError(w, http.StatusNotFound, "nothing from this title is in the library")
 		return

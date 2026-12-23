@@ -243,11 +243,18 @@ sign in by pairing code instead of a password:
 
 1. The app calls `POST /api/v1/devices/pair` with `{"name": "Living room TV", "platform": "tizen"}`
    and shows the `code` it gets back (e.g. `K7Q-4MD`).
-2. You enter that code under **Settings → Devices**.
+2. You enter that code under **Settings → Apps and API**.
 3. The app, polling `POST /api/v1/devices/pair/token` with its `pollSecret`, gets its own token
    (`hbd_...`) and sends it as `Authorization: Bearer hbd_...`.
 
-Codes work for 10 minutes. **Settings → Devices** lists every device and signs any of them out.
+Codes work for 10 minutes. **Settings → Apps and API** lists every device and signs any of them out.
+
+A device has your account's full rights unless you pick a [viewer](#viewers-a-server-per-family-member)
+under **Who watches on it**, when you approve it or later. On a viewer's device, Reelyard itself
+only gives out the titles that viewer may see, keeps the viewer's own watched marks and resume
+points, and refuses everything else: search, tracking, downloads and settings. Changes apply to
+the next thing opened; a video already playing can finish. Deleting a viewer signs their devices out.
+A TV can still open Reelyard's DLNA servers, so limit those too under **Show on these TVs**.
 
 To play a file, an app asks `POST /api/v1/library/{id}/play` for a link to `/api/v1/play/{id}`
 that works for 8 hours without any header, so any video player can open it and seek. The answer
