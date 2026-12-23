@@ -36,6 +36,7 @@ func (s *Server) routesClients(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/library/titles", s.watching(s.libraryTitles))
 	mux.Handle("GET /api/v1/library/titles/{imdb}", s.watching(s.libraryTitle))
 	s.routesWatch(mux)
+	s.routesApps(mux)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 		_, _ = w.Write(openAPI)
