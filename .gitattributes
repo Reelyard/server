@@ -1,0 +1,2 @@
+# Signed: its bytes must not change on checkout.
+internal/clientapp/tizen/** -text linguist-generated

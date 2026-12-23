@@ -119,6 +119,7 @@ func TestViewerDeviceCanOnlyWatch(t *testing.T) {
 		// Public, or opened by a signature.
 		"GET /api/v1/health": true, "GET /api/v1/setup": true, "POST /api/v1/setup": true, "POST /api/v1/auth/login": true,
 		"GET /api/v1/openapi.yaml": true, "GET /api/v1/art/{imdb}/{kind}": true,
+		"GET /api/v1/apps/tizen": true, "GET /api/v1/apps/tizen/app.js": true,
 	}
 	files, _ := filepath.Glob("*.go")
 	route := regexp.MustCompile(`mux\.Handle(?:Func)?\("((GET|POST|PUT|PATCH|DELETE) (/api/[^"]+))"`)

@@ -256,6 +256,9 @@ points, and refuses everything else: search, tracking, downloads and settings. C
 the next thing opened; a video already playing can finish. Deleting a viewer signs their devices out.
 A TV can still open Reelyard's DLNA servers, so limit those too under **Show on these TVs**.
 
+The Samsung TV app (0.2.0 or newer) updates itself from your server: after you update Reelyard, TVs
+fetch the app it carries and use it the next time the app opens. They check its signature first.
+
 To play a file, an app asks `POST /api/v1/library/{id}/play` for a link to `/api/v1/play/{id}`
 that works for 8 hours without any header, so any video player can open it and seek. The answer
 also carries the file's subtitles as WebVTT links, where the user stopped last time, and — when

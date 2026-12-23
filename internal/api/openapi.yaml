@@ -57,6 +57,39 @@ paths:
           content:
             application/yaml: {}
 
+  /apps/tizen:
+    get:
+      tags: [server]
+      summary: The Samsung TV app this server carries
+      description: >
+        Installed apps update themselves from here. They only run a script whose signature
+        matches the key they hold and whose first line, `/*! reelyard-tv <version> */`, names this version.
+      security: []
+      responses:
+        "200":
+          description: Its version, and where the script is
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, signature, size, url]
+                properties:
+                  version: { type: string, example: "0.2.0" }
+                  signature: { type: string, description: "ECDSA P-256 with SHA-256 over the script, as r and s, in base64" }
+                  size: { type: integer, description: Bytes }
+                  url: { type: string, example: /api/v1/apps/tizen/app.js }
+
+  /apps/tizen/app.js:
+    get:
+      tags: [server]
+      summary: The Samsung TV app's script
+      security: []
+      responses:
+        "200":
+          description: JavaScript
+          content:
+            text/javascript: {}
+
   /devices/pair:
     post:
       tags: [devices]
