@@ -187,6 +187,7 @@ func (s *StreamSigner) clock() time.Time {
 const (
 	LinkStream   = "stream"   // a library file
 	LinkSubtitle = "subtitle" // a subtitle file, as WebVTT
+	LinkTracks   = "tracks"   // the subtitles inside a library file
 )
 
 func (s *StreamSigner) mac(msg string) string {

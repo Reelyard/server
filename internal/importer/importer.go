@@ -65,6 +65,7 @@ type Importer struct {
 
 	mu      sync.Mutex
 	pending map[int64]bool
+	offered map[int64][]candidate // the last subtitle search per file
 }
 
 // New returns an importer; call Run to start it.
@@ -195,7 +196,7 @@ func (im *Importer) Import(ctx context.Context, id int64) (err error) {
 	if method == MethodRemux {
 		// The track order changed: describe the new file.
 		if p2, ok, err := ProbeFile(ctx, dst); ok && err == nil {
-			probe.AudioLangs, probe.AudioCodecs, probe.EmbeddedSubs = p2.AudioLangs, p2.AudioCodecs, p2.EmbeddedSubs
+			probe.AudioLangs, probe.AudioCodecs, probe.EmbeddedSubs, probe.SubTracks = p2.AudioLangs, p2.AudioCodecs, p2.EmbeddedSubs, p2.SubTracks
 		}
 	}
 	fi, err := os.Stat(dst)
@@ -208,7 +209,7 @@ func (im *Importer) Import(ctx context.Context, id int64) (err error) {
 		DownloadID: &did, TitleType: d.TitleType, TitleID: d.TitleID, TitleName: d.TitleName,
 		Path: rel, Size: fi.Size(), Method: method, Resolution: res,
 		VideoCodec: probe.VideoCodec, DurationSec: probe.DurationSec, AudioLangs: probe.AudioLangs, EmbeddedSubs: probe.EmbeddedSubs,
-		AudioCodecs: probe.AudioCodecs, OSHash: hash,
+		AudioCodecs: probe.AudioCodecs, SubTracks: probe.SubTracks, OSHash: hash,
 	})
 	if err != nil {
 		return err
@@ -324,11 +325,14 @@ type SubtitleResult struct {
 }
 
 // Subtitles fetches missing subtitles for a media file, for every wanted
-// language that isn't embedded in the video or already saved.
+// language that isn't in the video as text or already saved.
 func (im *Importer) Subtitles(ctx context.Context, mediaID int64) ([]SubtitleResult, error) {
 	mf, err := im.o.Store.GetMediaFile(ctx, mediaID)
 	if err != nil {
 		return nil, err
+	}
+	if err := EnsureProbe(ctx, im.o.Store, im.o.LibraryDir, mf); err != nil {
+		im.o.Log.Warn("check file", "media", mf.ID, "err", err)
 	}
 	langsWanted := LoadSettings(ctx, im.o.Store).SubtitleLangs
 	if im.o.SubtitleLangsFor != nil {
@@ -341,7 +345,7 @@ func (im *Importer) Subtitles(ctx context.Context, mediaID int64) ([]SubtitleRes
 	var missing []string
 	for _, w := range wanted {
 		switch {
-		case hasLang(mf.EmbeddedSubs, w):
+		case hasBuiltIn(mf, w):
 			results = append(results, SubtitleResult{Lang: w, Status: "embedded"})
 		case hasSubFile(mf, w):
 			results = append(results, SubtitleResult{Lang: w, Status: "present"})
@@ -370,16 +374,11 @@ func (im *Importer) Subtitles(ctx context.Context, mediaID int64) ([]SubtitleRes
 				r.Status, r.Error = "failed", err.Error()
 				continue
 			}
-			rel := SubtitlePath(mf.Path, c.Lang)
-			dst := filepath.Join(im.o.LibraryDir, filepath.FromSlash(rel))
-			if err := writeFileAtomic(dst, srt); err != nil {
+			if err := SaveSubtitle(ctx, im.o.Store, im.o.LibraryDir, mf, c.Lang, srt, c.Supplier, c.Sub.ID); err != nil {
 				r.Status, r.Error = "failed", err.Error()
 				break
 			}
-			if err := im.o.Store.UpsertSubtitleFile(ctx, store.SubtitleFile{MediaFileID: mf.ID, Lang: c.Lang, Path: rel, Source: c.Supplier, SourceID: c.Sub.ID}); err != nil {
-				return results, err
-			}
-			r = SubtitleResult{Lang: w, Status: "saved", Path: rel, Source: c.Supplier}
+			r = SubtitleResult{Lang: w, Status: "saved", Path: SubtitlePath(mf.Path, c.Lang), Source: c.Supplier}
 			saved = append(saved, lang.Name(c.Lang))
 			break
 		}

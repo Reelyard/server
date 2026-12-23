@@ -161,6 +161,30 @@ func TestImportMovieAndEpisode(t *testing.T) {
 	}
 
 	// Asking again finds both present and downloads nothing.
+	// Choosing one by hand replaces the saved one in that language.
+	offers, err := im.Offers(ctx, mf.ID, "pt")
+	if err != nil || len(offers) == 0 || offers[0].Lang != "pt-BR" || !offers[0].InUse {
+		t.Fatalf("offers: %+v %v", offers, err)
+	}
+	ptPath := filepath.Join(libDir, SubtitlePath(movieRel, "pt-BR"))
+	os.WriteFile(ptPath, []byte("old"), 0o644)
+	if err := im.UseOffer(ctx, mf.ID, offers[0].Key); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(ptPath); !strings.Contains(string(b), "Olá") {
+		t.Fatalf("chosen subtitle: %q", b)
+	}
+	if err := im.UseOffer(ctx, mf.ID, "nope"); err != ErrNoOffer {
+		t.Fatalf("unknown offer: %v", err)
+	}
+	// Pictures and forced tracks don't count as having the language.
+	pic := &store.MediaFile{EmbeddedSubs: []string{"en"}, SubTracks: []store.SubTrack{{Lang: "en"}, {Lang: "en", Text: true, Forced: true}}}
+	if hasBuiltIn(pic, "en") {
+		t.Fatal("unusable tracks counted")
+	}
+	if pic.SubTracks[0].Text = true; !hasBuiltIn(pic, "en") {
+		t.Fatal("text track not counted")
+	}
 	res, err := im.Subtitles(ctx, mf.ID)
 	if err != nil || len(res) != 2 || res[0].Status != "present" || res[1].Status != "present" {
 		t.Fatalf("second Subtitles = %+v %v", res, err)

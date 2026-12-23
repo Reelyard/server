@@ -44,6 +44,9 @@ type PlaySubtitle struct {
 	Lang string `json:"lang"`
 	Name string `json:"name"`
 	URL  string `json:"url"` // WebVTT, signed like the play link
+	// BuiltIn subtitles are inside the video. The first request may answer 202
+	// until they have been read out.
+	BuiltIn bool `json:"builtIn,omitempty"`
 }
 
 func (s *Server) subtitleLinks(mf *store.MediaFile) []PlaySubtitle {
@@ -62,19 +65,9 @@ func (s *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q := r.URL.Query()
-	var u *store.User // nil: a signed link
-	if q.Get("sig") != "" {
-		if !s.links.ValidLink(auth.LinkSubtitle, id, q.Get("exp"), q.Get("sig")) {
-			writeError(w, http.StatusForbidden, "this link has expired; ask for a new one")
-			return
-		}
-	} else {
-		var err error
-		if u, err = s.Auth.Authenticate(r); err != nil {
-			writeError(w, http.StatusUnauthorized, "sign in required")
-			return
-		}
+	u, ok := s.linkOrUser(w, r, auth.LinkSubtitle, id)
+	if !ok {
+		return
 	}
 	sf, err := s.Store.GetSubtitleFile(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -535,27 +528,10 @@ func playability(mf *store.MediaFile, sup *Supports) (*bool, []string) {
 	return &ok, problems
 }
 
-// probeIfNeeded checks files imported before Reelyard kept audio codecs,
-// once, when ffprobe is installed.
+// probeIfNeeded checks files imported before Reelyard kept audio codecs and
+// subtitle tracks, once, when ffprobe is installed.
 func (s *Server) probeIfNeeded(ctx context.Context, mf *store.MediaFile) {
-	if mf.AudioCodecs != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	pr, ok, err := importer.ProbeFile(ctx, s.libraryPath(mf))
-	if !ok || err != nil {
-		return
-	}
-	if err := s.Store.SetMediaProbe(ctx, mf.ID, pr.VideoCodec, pr.AudioCodecs, pr.DurationSec); err != nil {
-		s.Log.Warn("save probe", "file", mf.ID, "err", err)
-		return
-	}
-	mf.AudioCodecs = pr.AudioCodecs
-	if pr.VideoCodec != "" {
-		mf.VideoCodec = pr.VideoCodec
-	}
-	if pr.DurationSec > 0 {
-		mf.DurationSec = pr.DurationSec
+	if err := importer.EnsureProbe(ctx, s.Store, s.Config.LibraryDir, mf); err != nil {
+		s.Log.Warn("check file", "file", mf.ID, "err", err)
 	}
 }

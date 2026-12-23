@@ -234,7 +234,7 @@ func TestPlayability(t *testing.T) {
 
 	e := newClientsServer(t)
 	m := e.addFile("movie", "tt0063350", "Night", "Movies/Night (1968)/Night (1968).mkv", 10)
-	if err := e.st.SetMediaProbe(context.Background(), m.ID, "hevc", []string{"eac3"}, 0); err != nil {
+	if err := e.st.SetMediaProbe(context.Background(), m.ID, "hevc", []string{"eac3"}, []store.SubTrack{}, 0); err != nil {
 		t.Fatal(err)
 	}
 	_, body := e.do("POST", "/api/v1/library/"+itoa(float64(m.ID))+"/play",

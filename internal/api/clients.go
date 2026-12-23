@@ -37,6 +37,7 @@ func (s *Server) routesClients(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/library/titles/{imdb}", s.watching(s.libraryTitle))
 	s.routesWatch(mux)
 	s.routesApps(mux)
+	s.routesSubtitles(mux)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 		_, _ = w.Write(openAPI)
@@ -256,9 +257,7 @@ func (s *Server) playLink(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusGone, "this file is missing from the library folder")
 		return
 	}
-	if body.Supports != nil {
-		s.probeIfNeeded(r.Context(), mf)
-	}
+	s.probeIfNeeded(r.Context(), mf)
 	playable, problems := playability(mf, body.Supports)
 	var resume *store.Progress
 	if p, err := s.Store.GetProgress(r.Context(), auth.UserFrom(r.Context()).ID, mf.TitleID); err == nil && !p.Watched && p.PositionSec > 0 {
@@ -272,7 +271,7 @@ func (s *Server) playLink(w http.ResponseWriter, r *http.Request) {
 		"container":   containerOf(mf.Path),
 		"playable":    playable,
 		"problems":    problems,
-		"subtitles":   s.subtitleLinks(mf),
+		"subtitles":   append(s.subtitleLinks(mf), s.builtInLinks(mf)...),
 		"resume":      resume,
 		"file":        mf,
 	})

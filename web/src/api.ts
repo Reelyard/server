@@ -177,7 +177,10 @@ export type NewDownload = {
   seeders?: number;
 };
 
-export type SubtitleFile = { id: number; mediaFileId: number; lang: string; path: string; source: string; createdAt: string };
+export type SubtitleFile = { id: number; mediaFileId: number; lang: string; path: string; source: string; createdAt: string; shiftMs: number };
+export type SubTrack = { stream: number; codec: string; lang: string; title?: string; text: boolean; forced?: boolean; hearingImpaired?: boolean };
+export type SubtitleOffer = { key: string; supplier: string; sourceId: string; lang: string; inUse: boolean };
+export type SubtitleChange = { file: MediaFile; firstLine?: { at: number; text: string } };
 export type MediaFile = {
   id: number;
   downloadId?: number;
@@ -194,6 +197,7 @@ export type MediaFile = {
   embeddedSubs: string[];
   importedAt: string;
   subtitles: SubtitleFile[];
+  subTracks: SubTrack[] | null; // null until checked
 };
 export type SubtitleResult = { lang: string; status: "embedded" | "present" | "saved" | "none" | "failed"; path?: string; source?: string; error?: string };
 export type Activity = { id: number; time: string; level: "info" | "warn" | "error"; kind: string; titleId?: string; message: string };
@@ -332,11 +336,12 @@ export type BrowseItem = { id: string; type: string; name: string; poster?: stri
 export type AddonLink = { userId: number; name: string; viewer: boolean; url: string };
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const raw = body instanceof Blob;
   const res = await fetch("/api/v1" + path, {
     method,
     credentials: "same-origin",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: body !== undefined && !raw ? { "Content-Type": "application/json" } : undefined,
+    body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (res.status === 204) return undefined as T;
   let data: unknown = null;
@@ -435,6 +440,12 @@ export const api = {
   importDownload: (id: number) => request<{ queued: boolean }>("POST", `/downloads/${id}/import`),
   library: (title = "") => request<{ files: MediaFile[]; libraryDir: string }>("GET", `/library${title ? `?title=${encodeURIComponent(title)}` : ""}`),
   fetchSubtitles: (id: number) => request<{ results: SubtitleResult[]; file: MediaFile }>("POST", `/library/${id}/subtitles`),
+  subtitles: (id: number) => request<SubtitleChange>("GET", `/files/${id}/subtitles`),
+  subtitleOffers: (id: number, lang: string) => request<{ offers: SubtitleOffer[] }>("GET", `/files/${id}/subtitles/offers?lang=${encodeURIComponent(lang)}`).then((r) => r.offers),
+  useSubtitle: (id: number, o: SubtitleOffer) => request<SubtitleChange>("POST", `/files/${id}/subtitles/use`, { key: o.key, lang: o.lang }),
+  uploadSubtitle: (id: number, lang: string, file: File) => request<SubtitleChange>("POST", `/files/${id}/subtitles/upload?lang=${encodeURIComponent(lang)}`, file),
+  moveSubtitle: (id: number, sub: number, shiftMs: number) => request<SubtitleChange>("PUT", `/files/${id}/subtitles/${sub}`, { shiftMs }),
+  deleteSubtitle: (id: number, sub: number) => request<SubtitleChange>("DELETE", `/files/${id}/subtitles/${sub}`),
   activity: (limit = 200) => request<{ activity: Activity[] }>("GET", `/activity?limit=${limit}`).then((r) => r.activity),
   librarySettings: () => request<{ settings: LibrarySettings; libraryDir: string }>("GET", "/settings/library"),
   saveLibrarySettings: (s: Partial<LibrarySettings>) => request<{ settings: LibrarySettings; libraryDir: string }>("PUT", "/settings/library", s),

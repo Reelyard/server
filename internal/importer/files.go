@@ -12,10 +12,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/reelyard/server/internal/diskfree"
 	"github.com/reelyard/server/internal/lang"
+	"github.com/reelyard/server/internal/store"
 )
 
 // Placement methods.
@@ -183,6 +185,8 @@ type Probe struct {
 	AudioCodecs []string
 	// AudioTracks are the audio streams in file order.
 	AudioTracks []AudioTrack
+	// SubTracks are the subtitle streams, never nil after a successful probe.
+	SubTracks []store.SubTrack
 	// Streams are the codec types of every stream in file order
 	// ("video", "audio", "subtitle", "attachment", "data").
 	Streams []string
@@ -214,10 +218,13 @@ func ProbeFile(ctx context.Context, p string) (pr Probe, ok bool, err error) {
 			Height    int    `json:"height"`
 			Tags      struct {
 				Language string `json:"language"`
+				Title    string `json:"title"`
 			} `json:"tags"`
 			Disposition struct {
 				AttachedPic int `json:"attached_pic"`
 				Default     int `json:"default"`
+				Forced      int `json:"forced"`
+				Hearing     int `json:"hearing_impaired"`
 			} `json:"disposition"`
 		} `json:"streams"`
 		Format struct {
@@ -227,8 +234,8 @@ func ProbeFile(ctx context.Context, p string) (pr Probe, ok bool, err error) {
 	if err := json.Unmarshal(out, &body); err != nil {
 		return pr, true, fmt.Errorf("ffprobe output: %w", err)
 	}
-	pr.AudioCodecs = []string{}
-	for _, s := range body.Streams {
+	pr.AudioCodecs, pr.SubTracks = []string{}, []store.SubTrack{}
+	for i, s := range body.Streams {
 		l := lang.Normalize(s.Tags.Language)
 		pr.Streams = append(pr.Streams, s.CodecType)
 		switch s.CodecType {
@@ -249,6 +256,11 @@ func ProbeFile(ctx context.Context, p string) (pr Probe, ok bool, err error) {
 			if l != "" {
 				pr.EmbeddedSubs = lang.Merge(pr.EmbeddedSubs, []string{l})
 			}
+			title := strings.ToLower(s.Tags.Title)
+			pr.SubTracks = append(pr.SubTracks, store.SubTrack{Stream: i, Codec: s.CodecName, Lang: l, Title: s.Tags.Title,
+				Text:            slices.Contains(textSubs, s.CodecName),
+				Forced:          s.Disposition.Forced == 1 || strings.Contains(title, "forced"),
+				HearingImpaired: s.Disposition.Hearing == 1 || strings.Contains(title, "sdh")})
 		}
 	}
 	if d, err := strconv.ParseFloat(body.Format.Duration, 64); err == nil {
