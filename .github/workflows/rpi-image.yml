@@ -25,7 +25,9 @@ permissions:
   contents: write # upload images to the release
 
 env:
-  RPI_IMAGE_GEN_REF: master
+  # Pinned: its output layout changes between versions. PRs that change this
+  # file build both images, so bump it in one.
+  RPI_IMAGE_GEN_REF: 42aff1e6fc044f80e07d2666e162bbf9170bf5b2 # master, 2026-12-16
 
 jobs:
   image:
@@ -76,7 +78,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo chmod o+x /home/runner
-          git clone --depth 1 --branch "$RPI_IMAGE_GEN_REF" https://github.com/raspberrypi/rpi-image-gen.git /tmp/rpi-image-gen
+          git init -q /tmp/rpi-image-gen
+          git -C /tmp/rpi-image-gen fetch --depth 1 https://github.com/raspberrypi/rpi-image-gen.git "$RPI_IMAGE_GEN_REF"
+          git -C /tmp/rpi-image-gen checkout -q --detach FETCH_HEAD
           cd /tmp/rpi-image-gen && sudo ./install_deps.sh
 
       - name: Build the image
@@ -85,9 +89,10 @@ jobs:
 
       - name: Compress
         run: |
-          # rpi-image-gen writes it to work/image-<name>/<name>.img. (Don't
+          # rpi-image-gen writes it to work/image-<name>-<its commit>/<name>.img. (Don't
           # search all of work/: the root-owned chroot makes find fail.)
-          img=/tmp/rpi-image-gen/work/image-reelyard-${{ matrix.board }}/reelyard-${{ matrix.board }}.img
+          imgs=(/tmp/rpi-image-gen/work/image-reelyard-${{ matrix.board }}*/reelyard-${{ matrix.board }}.img)
+          img=${imgs[0]}
           test -f "$img" || { echo "image not found"; ls -l /tmp/rpi-image-gen/work/image-* || true; exit 1; }
           mkdir -p out
           xz -T0 -6 -c "$img" > "out/reelyard-${{ matrix.board }}.img.xz"
