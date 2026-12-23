@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated_at": "2026-12-23T12:15:50Z",
+  "updated_at": "2026-12-23T14:46:26Z",
   "app_count": 1,
   "base_url": "https://reelyard.github.io/server/zimaos-beta",
   "apps": [
@@ -22,7 +22,7 @@
       "thumbnail": "",
       "compose_url": "/apps/io.github.reelyard.server.beta/docker-compose.yml",
       "meta_url": "/apps/io.github.reelyard.server.beta/meta.json",
-      "content_hash": "35addfba",
+      "content_hash": "87e1f30d",
       "version": "0.1.0"
     }
   ]
