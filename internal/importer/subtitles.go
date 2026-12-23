@@ -23,6 +23,7 @@ var ErrNotSubtitle = errors.New("not a subtitle file")
 
 var (
 	vttTime  = regexp.MustCompile(`^((?:\d+:)?\d{1,2}:\d{2})[.,](\d{3})\s+-->\s+((?:\d+:)?\d{1,2}:\d{2})[.,](\d{3})`)
+	assTag   = regexp.MustCompile(`\{\\[^}]*\}`) // {\an8}: a position, in subtitles converted from ASS
 	tagStrip = regexp.MustCompile(`</?c[^>]*>|</?v[^>]*>|</?lang[^>]*>|</?ruby>|</?rt>`)
 )
 
@@ -177,7 +178,7 @@ func ToVTT(b []byte) ([]byte, error) {
 			if l == "" {
 				continue // a blank line would end the cue early
 			}
-			out.WriteString(strings.ReplaceAll(l, "-->", "->"))
+			out.WriteString(strings.ReplaceAll(assTag.ReplaceAllString(l, ""), "-->", "->"))
 			out.WriteByte('\n')
 		}
 		out.WriteByte('\n')

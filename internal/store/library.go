@@ -74,6 +74,20 @@ type MediaFile struct {
 	OSHash      string         `json:"osHash,omitempty"`
 	ImportedAt  time.Time      `json:"importedAt"`
 	Subtitles   []SubtitleFile `json:"subtitles"`
+	// SubTracks are the subtitles inside the video; null until checked.
+	SubTracks []SubTrack `json:"subTracks"`
+}
+
+// SubTrack is a subtitle track inside a video.
+type SubTrack struct {
+	Stream int    `json:"stream"` // its place among all streams of the file
+	Codec  string `json:"codec"`
+	Lang   string `json:"lang"` // "" when untagged
+	Title  string `json:"title,omitempty"`
+	// Text is false for pictures (Blu-ray, DVD), which apps can't show.
+	Text            bool `json:"text"`
+	Forced          bool `json:"forced,omitempty"`
+	HearingImpaired bool `json:"hearingImpaired,omitempty"`
 }
 
 // SubtitleFile is a subtitle saved next to a media file.
@@ -85,17 +99,19 @@ type SubtitleFile struct {
 	Source      string    `json:"source"`
 	SourceID    string    `json:"sourceId,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// ShiftMs is how much later than originally it appears; negative for earlier.
+	ShiftMs int `json:"shiftMs"`
 }
 
 const mediaCols = `id, download_id, title_type, title_id, title_name, path, size, method, resolution, video_codec,
-	duration_sec, audio_langs, embedded_subs, os_hash, imported_at, audio_codecs`
+	duration_sec, audio_langs, embedded_subs, os_hash, imported_at, audio_codecs, sub_tracks`
 
 func scanMedia(row scanner) (*MediaFile, error) {
 	var m MediaFile
 	var dl sql.NullInt64
-	var audio, subs, imported, codecs string
+	var audio, subs, imported, codecs, tracks string
 	if err := row.Scan(&m.ID, &dl, &m.TitleType, &m.TitleID, &m.TitleName, &m.Path, &m.Size, &m.Method, &m.Resolution,
-		&m.VideoCodec, &m.DurationSec, &audio, &subs, &m.OSHash, &imported, &codecs); err != nil {
+		&m.VideoCodec, &m.DurationSec, &audio, &subs, &m.OSHash, &imported, &codecs, &tracks); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -115,6 +131,10 @@ func scanMedia(row scanner) (*MediaFile, error) {
 	if codecs != "" {
 		m.AudioCodecs = []string{}
 		_ = json.Unmarshal([]byte(codecs), &m.AudioCodecs)
+	}
+	if tracks != "" {
+		m.SubTracks = []SubTrack{}
+		_ = json.Unmarshal([]byte(tracks), &m.SubTracks)
 	}
 	m.ImportedAt = parseTime(imported)
 	m.Subtitles = []SubtitleFile{}
@@ -137,16 +157,25 @@ func codecList(v []string) string {
 	return jsonList(v)
 }
 
+// trackList stores subtitle tracks, with nil (not checked) as ”.
+func trackList(v []SubTrack) string {
+	if v == nil {
+		return ""
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
 // SetMediaProbe records what ffprobe found in a file imported before Reelyard
-// kept audio codecs. An empty video codec or zero duration keeps what was stored.
-func (s *Store) SetMediaProbe(ctx context.Context, id int64, videoCodec string, audioCodecs []string, durationSec int) error {
+// kept audio codecs or subtitle tracks. An empty video codec or zero duration keeps what was stored.
+func (s *Store) SetMediaProbe(ctx context.Context, id int64, videoCodec string, audioCodecs []string, subTracks []SubTrack, durationSec int) error {
 	if audioCodecs == nil {
 		audioCodecs = []string{}
 	}
-	_, err := s.DB.ExecContext(ctx, `UPDATE media_files SET audio_codecs = ?,
+	_, err := s.DB.ExecContext(ctx, `UPDATE media_files SET audio_codecs = ?, sub_tracks = ?,
 		video_codec = CASE WHEN ? != '' THEN ? ELSE video_codec END,
 		duration_sec = CASE WHEN ? > 0 THEN ? ELSE duration_sec END WHERE id = ?`,
-		jsonList(audioCodecs), videoCodec, videoCodec, durationSec, durationSec, id)
+		jsonList(audioCodecs), trackList(subTracks), videoCodec, videoCodec, durationSec, durationSec, id)
 	return err
 }
 
@@ -154,15 +183,15 @@ func (s *Store) SetMediaProbe(ctx context.Context, id int64, videoCodec string, 
 func (s *Store) UpsertMediaFile(ctx context.Context, m *MediaFile) (*MediaFile, error) {
 	_, err := s.DB.ExecContext(ctx,
 		`INSERT INTO media_files (download_id, title_type, title_id, title_name, path, size, method, resolution, video_codec,
-			duration_sec, audio_langs, embedded_subs, os_hash, imported_at, audio_codecs)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			duration_sec, audio_langs, embedded_subs, os_hash, imported_at, audio_codecs, sub_tracks)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(path) DO UPDATE SET download_id = excluded.download_id, title_type = excluded.title_type,
 			title_id = excluded.title_id, title_name = excluded.title_name, size = excluded.size, method = excluded.method,
 			resolution = excluded.resolution, video_codec = excluded.video_codec, duration_sec = excluded.duration_sec,
 			audio_langs = excluded.audio_langs, embedded_subs = excluded.embedded_subs, os_hash = excluded.os_hash,
-			imported_at = excluded.imported_at, audio_codecs = excluded.audio_codecs`,
+			imported_at = excluded.imported_at, audio_codecs = excluded.audio_codecs, sub_tracks = excluded.sub_tracks`,
 		m.DownloadID, m.TitleType, m.TitleID, m.TitleName, m.Path, m.Size, m.Method, m.Resolution, m.VideoCodec,
-		m.DurationSec, jsonList(m.AudioLangs), jsonList(m.EmbeddedSubs), m.OSHash, now(), codecList(m.AudioCodecs))
+		m.DurationSec, jsonList(m.AudioLangs), jsonList(m.EmbeddedSubs), m.OSHash, now(), codecList(m.AudioCodecs), trackList(m.SubTracks))
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +267,7 @@ func (s *Store) attachSubtitles(ctx context.Context, files []*MediaFile) error {
 		args = append(args, m.ID)
 	}
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT id, media_file_id, lang, path, source, source_id, created_at FROM subtitle_files
+		`SELECT id, media_file_id, lang, path, source, source_id, created_at, shift_ms FROM subtitle_files
 		 WHERE media_file_id IN (`+strings.Join(ids, ",")+`) ORDER BY lang`, args...)
 	if err != nil {
 		return err
@@ -247,7 +276,7 @@ func (s *Store) attachSubtitles(ctx context.Context, files []*MediaFile) error {
 	for rows.Next() {
 		var sf SubtitleFile
 		var created string
-		if err := rows.Scan(&sf.ID, &sf.MediaFileID, &sf.Lang, &sf.Path, &sf.Source, &sf.SourceID, &created); err != nil {
+		if err := rows.Scan(&sf.ID, &sf.MediaFileID, &sf.Lang, &sf.Path, &sf.Source, &sf.SourceID, &created, &sf.ShiftMs); err != nil {
 			return err
 		}
 		sf.CreatedAt = parseTime(created)
@@ -267,8 +296,30 @@ func (s *Store) UpsertSubtitleFile(ctx context.Context, sf SubtitleFile) error {
 	_, err := s.DB.ExecContext(ctx,
 		`INSERT INTO subtitle_files (media_file_id, lang, path, source, source_id, created_at) VALUES (?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(path) DO UPDATE SET media_file_id = excluded.media_file_id, lang = excluded.lang,
-			source = excluded.source, source_id = excluded.source_id, created_at = excluded.created_at`,
+			source = excluded.source, source_id = excluded.source_id, created_at = excluded.created_at, shift_ms = 0, original = ''`,
 		sf.MediaFileID, sf.Lang, sf.Path, sf.Source, sf.SourceID, now())
+	return err
+}
+
+// DeleteSubtitleFile forgets a saved subtitle.
+func (s *Store) DeleteSubtitleFile(ctx context.Context, id int64) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM subtitle_files WHERE id = ?`, id)
+	return err
+}
+
+// SubtitleOriginal returns a moved subtitle's text from before that, "" if it never was.
+func (s *Store) SubtitleOriginal(ctx context.Context, id int64) (string, error) {
+	var t string
+	err := s.DB.QueryRowContext(ctx, `SELECT original FROM subtitle_files WHERE id = ?`, id).Scan(&t)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return t, err
+}
+
+// SetSubtitleShift records how far a subtitle was moved from its original text.
+func (s *Store) SetSubtitleShift(ctx context.Context, id int64, ms int, original string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE subtitle_files SET shift_ms = ?, original = ? WHERE id = ?`, ms, original, id)
 	return err
 }
 
@@ -326,8 +377,8 @@ func (s *Store) GetSubtitleFile(ctx context.Context, id int64) (*SubtitleFile, e
 	var sf SubtitleFile
 	var created string
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT id, media_file_id, lang, path, source, source_id, created_at FROM subtitle_files WHERE id = ?`, id).
-		Scan(&sf.ID, &sf.MediaFileID, &sf.Lang, &sf.Path, &sf.Source, &sf.SourceID, &created)
+		`SELECT id, media_file_id, lang, path, source, source_id, created_at, shift_ms FROM subtitle_files WHERE id = ?`, id).
+		Scan(&sf.ID, &sf.MediaFileID, &sf.Lang, &sf.Path, &sf.Source, &sf.SourceID, &created, &sf.ShiftMs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

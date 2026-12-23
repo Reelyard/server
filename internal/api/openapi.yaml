@@ -382,10 +382,11 @@ paths:
                     items:
                       type: object
                       properties:
-                        id: { type: integer }
-                        lang: { type: string, example: pt-BR }
+                        id: { type: integer, description: Negative for subtitles inside the video }
+                        lang: { type: string, description: Empty when unknown, example: pt-BR }
                         name: { type: string, example: Portuguese (Brazil) }
                         url: { type: string, description: WebVTT, signed like the play link }
+                        builtIn: { type: boolean, description: "Inside the video: the first request may answer 202 while it is read out" }
                   resume:
                     description: Where the user stopped, or null
                     oneOf: [{ $ref: "#/components/schemas/Progress" }, { type: "null" }]
@@ -425,6 +426,32 @@ paths:
           content:
             text/vtt: {}
         "403": { $ref: "#/components/responses/Error" }
+
+  /files/{id}/tracks/{stream}:
+    get:
+      tags: [playback]
+      summary: A subtitle from inside a video, as WebVTT
+      description: >
+        Use the links from the play request. The first request for a video reads all its subtitles
+        out, which takes as long as reading the whole file: until then this answers 202, and the app asks again.
+      security: [{ device: [] }, { signedLink: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: stream, in: path, required: true, schema: { type: integer } }
+        - { name: exp, in: query, schema: { type: integer } }
+        - { name: sig, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: WebVTT
+          content:
+            text/vtt: {}
+        "202":
+          description: Still being read out; ask again after Retry-After seconds
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { type: string, const: preparing } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 
   /art/{imdbId}/{kind}:
     get:

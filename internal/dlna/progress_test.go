@@ -42,7 +42,7 @@ func progressServer(t *testing.T) (*Server, int64) {
 		if _, err := st.UpsertMediaFile(ctx, &store.MediaFile{TitleType: f.typ, TitleID: f.id, TitleName: "x", Path: f.path, Size: 1, Method: "copy"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SetMediaProbe(ctx, mustFile(t, st, f.path).ID, "h264", []string{"aac"}, 6000); err != nil {
+		if err := st.SetMediaProbe(ctx, mustFile(t, st, f.path).ID, "h264", []string{"aac"}, nil, 6000); err != nil {
 			t.Fatal(err)
 		}
 	}

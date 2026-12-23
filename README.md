@@ -218,6 +218,13 @@ Subtitles come from your subtitle suppliers (e.g. OpenSubtitles) for the languag
 resolution and to skip languages already built into the video. Speed limits and how many downloads run at
 once are set in **Settings → Downloads**.
 
+To change a video's subtitles later, open its title page and choose **Manage subtitles** under
+**In your library**: pick another one from your suppliers, upload your own (`.srt` or `.vtt`),
+move it earlier or later when it's out of step, or delete it. The video itself isn't changed.
+Subtitles inside the video are listed there too, and Reelyard's apps can show the ones that are
+text (needs `ffmpeg`; the first time, Reelyard has to read the whole video, which can take a few
+minutes). Ones made of pictures, as on Blu-rays and DVDs, can't be shown in the apps.
+
 ## Forgot the password?
 
 ```sh
@@ -263,7 +270,8 @@ fetch the app it carries and use it the next time the app opens. They check its 
 
 To play a file, an app asks `POST /api/v1/library/{id}/play` for a link to `/api/v1/play/{id}`
 that works for 8 hours without any header, so any video player can open it and seek. The answer
-also carries the file's subtitles as WebVTT links, where the user stopped last time, and — when
+also carries the file's subtitles, saved or inside the video, as WebVTT links (one inside the
+video answers `202` until it's ready: ask again), where the user stopped last time, and — when
 the app says what its player can play — whether this file will play and why not.
 `GET /api/v1/home` gives the home screen (continue watching, next episode, recently added);
 `PUT /api/v1/progress/{itemId}` saves where the user is. `GET /api/v1/library/titles` lists the

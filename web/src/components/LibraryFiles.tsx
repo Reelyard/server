@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type MediaFile, type SubtitleResult } from "../api";
 import { bytes, episodeCode, langName } from "../format";
+import Subtitles from "./Subtitles";
 
 const RESULT_TEXT: Record<SubtitleResult["status"], string> = {
   embedded: "in the video",
@@ -14,6 +15,7 @@ function FileRow({ f, onChange }: { f: MediaFile; onChange: (f: MediaFile) => vo
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<SubtitleResult[] | null>(null);
   const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
   const [, s, e] = f.titleId.split(":");
   const parts = f.path.split("/");
 
@@ -55,7 +57,10 @@ function FileRow({ f, onChange }: { f: MediaFile; onChange: (f: MediaFile) => vo
           <span key={sub.id} className="rounded bg-ok-soft px-1.5 py-0.5 text-ok" title={`${sub.path} · from ${sub.source}`}>{langName(sub.lang)}</span>
         ))}
         {f.embeddedSubs.length === 0 && f.subtitles.length === 0 && <span className="text-muted">none yet</span>}
-        <button className="btn-ghost ml-auto py-1" disabled={busy} onClick={findSubs}>{busy ? "Looking…" : "Find subtitles"}</button>
+        <span className="ml-auto flex gap-1.5">
+          <button className="btn-ghost py-1" disabled={busy} onClick={findSubs}>{busy ? "Looking…" : "Find missing"}</button>
+          <button className="btn-ghost py-1" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : "Manage subtitles"}</button>
+        </span>
       </div>
       {results && (
         <p className="text-xs text-muted">
@@ -63,6 +68,7 @@ function FileRow({ f, onChange }: { f: MediaFile; onChange: (f: MediaFile) => vo
         </p>
       )}
       {error && <p role="alert" className="text-xs text-bad">{error}</p>}
+      {open && <Subtitles f={f} onChange={onChange} />}
     </li>
   );
 }

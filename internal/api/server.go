@@ -63,6 +63,7 @@ type Server struct {
 	links     *auth.StreamSigner
 	browse    browseCache
 	alts      *altCache
+	extracts  extracts
 	id        string
 }
 
