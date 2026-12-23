@@ -152,6 +152,7 @@ export type Download = {
   eta: number;
   ratio: number;
   seeders: number; // the release's seeders when found; -1 = not known
+  starved?: boolean; // stopped because nobody was sending it
 };
 export type DownloadSettings = {
   maxActive: number;
@@ -403,6 +404,8 @@ export const api = {
   pauseDownload: (id: number) => request<{ download: Download }>("POST", `/downloads/${id}/pause`),
   resumeDownload: (id: number) => request<{ download: Download }>("POST", `/downloads/${id}/resume`),
   removeDownload: (id: number, deleteData: boolean) => request<void>("DELETE", `/downloads/${id}${deleteData ? "?deleteData=true" : ""}`),
+  alternatives: (id: number) => request<{ alternatives: Candidate[] }>("GET", `/downloads/${id}/alternatives`).then((r) => r.alternatives),
+  replaceDownload: (id: number, key: string) => request<{ download: Download }>("POST", `/downloads/${id}/replace`, { key }).then((r) => r.download),
   downloadSettings: () => request<{ settings: DownloadSettings; port: number; network: NetworkStatus; free: number }>("GET", "/settings/downloads"),
   saveDownloadSettings: (s: DownloadSettings) =>
     request<{ settings: DownloadSettings; port: number; network: NetworkStatus; free: number }>("PUT", "/settings/downloads", s),

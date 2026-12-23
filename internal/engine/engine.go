@@ -87,6 +87,9 @@ type Status struct {
 	Seeds    int     `json:"seeds"`
 	ETA      int64   `json:"eta"` // seconds; -1 unknown
 	Ratio    float64 `json:"ratio"`
+	// Starved: stopped by the engine because nobody was sending it, so
+	// another release may do better.
+	Starved bool `json:"starved,omitempty"`
 }
 
 type job struct {
@@ -835,9 +838,9 @@ func (e *Engine) checkStall(j *job) {
 	if limit <= 0 || now.Sub(j.lastProgress) < limit {
 		return
 	}
-	msg := fmt.Sprintf("Stalled: no progress for %d minutes", e.settings.StallMinutes)
+	msg := fmt.Sprintf(stalledPrefix+"no progress for %d minutes", e.settings.StallMinutes)
 	if j.d.State == store.StateMetadata {
-		msg = fmt.Sprintf("Stalled: no peers had this torrent for %d minutes", e.settings.StallMinutes)
+		msg = fmt.Sprintf(stalledPrefix+"no peers had this torrent for %d minutes", e.settings.StallMinutes)
 	} else if j.peers == 0 {
 		msg += " (no peers)"
 	}
@@ -996,7 +999,7 @@ func (e *Engine) Get(id int64) (*Status, error) {
 }
 
 func (e *Engine) status(j *job) Status {
-	st := Status{Download: j.d, DownRate: int64(j.downRate), UpRate: int64(j.upRate), Peers: j.peers, Seeds: j.seeds, ETA: -1}
+	st := Status{Download: j.d, DownRate: int64(j.downRate), UpRate: int64(j.upRate), Peers: j.peers, Seeds: j.seeds, ETA: -1, Starved: starved(j.d)}
 	if st.Sources == nil {
 		st.Sources = []string{}
 	}
@@ -1057,6 +1060,14 @@ const noPeersAfter = 10 * time.Minute
 // NoPeersMsg is the note on a download paused for having no peers. The
 // tracker looks for another release for those.
 const NoPeersMsg = "Paused: no peers for 10 minutes. Resume to try again."
+
+// stalledPrefix starts the error of a download failed by checkStall.
+const stalledPrefix = "Stalled: "
+
+func starved(d store.Download) bool {
+	return d.State == store.StatePaused && d.Error == NoPeersMsg ||
+		d.State == store.StateFailed && strings.HasPrefix(d.Error, stalledPrefix)
+}
 
 // queueRank orders waiting downloads: known seeders, most first; then not
 // known; then known to have none.

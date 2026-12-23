@@ -16,6 +16,8 @@ func (s *Server) routesDownloads(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/downloads/{id}/pause", s.authed(s.pauseDownload))
 	mux.Handle("POST /api/v1/downloads/{id}/resume", s.authed(s.resumeDownload))
 	mux.Handle("DELETE /api/v1/downloads/{id}", s.authed(s.removeDownload))
+	mux.Handle("GET /api/v1/downloads/{id}/alternatives", s.authed(s.listAlternatives))
+	mux.Handle("POST /api/v1/downloads/{id}/replace", s.authed(s.replaceDownload))
 	mux.Handle("GET /api/v1/settings/downloads", s.authed(s.getDownloadSettings))
 	mux.Handle("PUT /api/v1/settings/downloads", s.authed(s.putDownloadSettings))
 	mux.Handle("GET /api/v1/stream", s.authed(s.stream))

@@ -286,12 +286,12 @@ docker compose up -d</code></pre>
     <p>The page has tabs: <strong>Downloading</strong>, <strong>Queue</strong>, <strong>Paused</strong> (paused and failed), <strong>Seeding</strong> and <strong>Finished</strong>.</p>
     <h3 id="queue">Queue</h3>
     <p>When all download slots are busy, the rest wait in the queue. Those with the most seeders start first, then those whose count isn't known yet, then those with none; among equals, the oldest first. The Queue tab lists them in that order with their seeder count. Counts come from the release when it's picked, and Reelyard asks your suppliers again for queued downloads that don't have one.</p>
-    <p>While others are waiting, a download that has had no peers and no data for 10 minutes is paused (shown as a grey "no peers" note) to free its slot. For a tracked title, that release is blocked and Reelyard looks for another. Downloads you pause yourself are left alone.</p>
+    <p>While others are waiting, a download that has had no peers and no data for 10 minutes is paused (shown as a grey "no peers" note) to free its slot. For a tracked title, that release is blocked and Reelyard looks for another. For a download you started by hand, the Paused tab suggests up to three other releases that have seeders: press <strong>Use this instead</strong> to start one and remove the stopped download with its partial file. Downloads you pause yourself are left alone.</p>
     <h3 id="sharing">Sharing</h3>
     <p>Finished downloads keep sharing until the title's profile ratio or time limit (for downloads you started by hand: <strong>Settings → Downloads</strong>), whichever comes first. Then sharing stops, and if the file is in your library its download copy is deleted. The library file stays: it's a hardlink or a copy.</p>
     <h3 id="stalls">Stalls and disk space</h3>
     <ul>
-      <li>Downloads that make no progress for 30 minutes (adjustable) fail; tracked titles then try another release. When others are waiting in the queue, a download with no peers is paused after 10 minutes instead (see <a href="#queue">Queue</a>).</li>
+      <li>Downloads that make no progress for 30 minutes (adjustable) fail; tracked titles then try another release, and the Paused tab suggests one for the rest. When others are waiting in the queue, a download with no peers is paused after 10 minutes instead (see <a href="#queue">Queue</a>).</li>
       <li>Downloads that wouldn't fit on disk, keeping 2 GB free (adjustable), are refused.</li>
       <li>Speed limits and how many downloads run at once are set in <strong>Settings → Downloads</strong>.</li>
     </ul>

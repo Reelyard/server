@@ -62,6 +62,7 @@ type Server struct {
 	closing   chan struct{}
 	links     *auth.StreamSigner
 	browse    browseCache
+	alts      *altCache
 	id        string
 }
 
@@ -112,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	s.started = time.Now()
 	s.closing = make(chan struct{})
+	s.alts = newAltCache()
 	signer, err := auth.NewStreamSigner(context.Background(), s.Store)
 	if err != nil {
 		// Signed links then fail closed: every check rejects them.
