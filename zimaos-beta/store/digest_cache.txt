@@ -1,1 +1,1 @@
-ghcr.io/reelyard/server:beta sha256:fc78479baa9ee0dbcc1c6b8994c971bf6fb351e86c8e87a3bec60c317c72f637
+ghcr.io/reelyard/server:beta sha256:abd315917a2905f9f12cefe3c316fe280b0e6cc94dce10f48d59e9d231846bb9
