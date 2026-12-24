@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type APIKey, type BlockedRelease, type Device, type DownloadSettings, type Language, type NetworkStatus, type User, type Viewer } from "../api";
+import { api, type APIKey, type BlockedRelease, type Device, type DownloadSettings, type Language, type NetworkStatus, type User, type Viewer, type MusicStatus } from "../api";
 import { DlnaOptions, MediaServers } from "../components/Playback";
 import { Viewers } from "../components/Viewers";
 import { AddonLinks } from "../components/AddonLinks";
@@ -458,6 +458,43 @@ function LibraryOptions() {
   );
 }
 
+function MusicOptions() {
+  const [status, setStatus] = useState<MusicStatus | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.musicStatus().then(setStatus).catch((e) => setError(e.message));
+  }, []);
+
+  async function save(lookup: boolean) {
+    setError("");
+    try {
+      const settings = await api.saveMusicSettings({ lookup });
+      setStatus((s) => s && { ...s, settings });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save.");
+    }
+  }
+
+  return (
+    <section className="card flex flex-col gap-4 p-5">
+      <div>
+        <h2 className="font-semibold">Music</h2>
+        <p className="text-sm text-muted">
+          Albums put in <span className="font-mono break-all">{status?.importDir ?? "…"}</span> move into <span className="font-mono break-all">{status?.musicDir ?? "…"}</span>. Change the first folder with <code className="font-mono">music_import_dir</code> in the config file.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="accent-[var(--hb-deep)]" checked={status?.settings.lookup ?? false} disabled={!status} onChange={(e) => save(e.target.checked)} />
+          Find missing covers and years online
+        </label>
+        <p className="text-xs text-muted">Sends the artist and album name to MusicBrainz, and saves the cover from the Cover Art Archive in the album's folder.</p>
+      </div>
+      {error && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{error}</p>}
+    </section>
+  );
+}
+
 function Blocklist() {
   const [list, setList] = useState<BlockedRelease[] | null>(null);
   const [error, setError] = useState("");
@@ -526,6 +563,7 @@ export default function Settings({ user }: { user: User }) {
         {tab === "library" && (
           <>
             <LibraryOptions />
+            <MusicOptions />
             <MediaServers />
           </>
         )}

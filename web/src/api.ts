@@ -386,6 +386,48 @@ export type BrowseItem = { id: string; type: string; name: string; poster?: stri
 // AddonLink is one person's Nuvio/Stremio install link; url is "" when they have none.
 export type AddonLink = { userId: number; name: string; viewer: boolean; url: string };
 
+export type MusicAlbum = {
+  id: number;
+  dir: string;
+  artist: string;
+  title: string;
+  year?: number;
+  cover?: string;
+  addedAt: string;
+  tracks: number;
+  durationSec: number;
+  size: number;
+};
+export type MusicTrack = {
+  id: number;
+  title: string;
+  artist: string;
+  disc?: number;
+  track?: number;
+  durationSec: number;
+  codec: string;
+  bitrate?: number;
+  sampleRate?: number;
+  bitDepth?: number;
+};
+export type MusicProblem = {
+  folder: string;
+  files: number;
+  reason: string;
+  needsNames?: boolean;
+  guess: { artist: string; album: string; year: number };
+};
+export type MusicSettings = { lookup: boolean };
+export type MusicStatus = {
+  importDir: string;
+  musicDir: string;
+  tools: boolean;
+  busy: "" | "scanning" | "importing";
+  waiting: number;
+  problems: MusicProblem[];
+  settings: MusicSettings;
+};
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const raw = body instanceof Blob;
   const res = await fetch("/api/v1" + path, {
@@ -510,6 +552,12 @@ export const api = {
   activity: (limit = 200) => request<{ activity: Activity[] }>("GET", `/activity?limit=${limit}`).then((r) => r.activity),
   librarySettings: () => request<{ settings: LibrarySettings; libraryDir: string }>("GET", "/settings/library"),
   saveLibrarySettings: (s: Partial<LibrarySettings>) => request<{ settings: LibrarySettings; libraryDir: string }>("PUT", "/settings/library", s),
+  music: () => request<{ albums: MusicAlbum[]; status: MusicStatus }>("GET", "/music"),
+  musicStatus: () => request<MusicStatus>("GET", "/music/status"),
+  musicAlbum: (id: number) => request<{ album: MusicAlbum; tracks: MusicTrack[] }>("GET", `/music/albums/${id}`),
+  scanMusic: () => request<void>("POST", "/music/scan"),
+  importMusic: (folder: string, artist: string, album: string, year: number) => request<void>("POST", "/music/import", { folder, artist, album, year }),
+  saveMusicSettings: (s: MusicSettings) => request<MusicSettings>("PUT", "/settings/music", s),
   languages: () => request<{ languages: Language[] }>("GET", "/languages").then((r) => r.languages),
 
   streams: (type: string, id: string, profileId?: number) =>

@@ -104,9 +104,27 @@ Each viewer's server uses the next port after the main one (8201, 8202, …); al
 your firewall too. Anyone using a TV that shows a server can open it: hide the main server
 from a child's TV, and don't rely on this to keep someone determined out.
 
+## Music
+
+**Music** keeps the albums you own in `library/Music/Artist/Album (Year)/01 - Title.flac`. Add
+them on that page (songs, folders, or the `.zip` a store gives you), or copy them into the
+import folder: `music-import` in your download folder, or `music_import_dir` in the config file
+(`REELYARD_MUSIC_IMPORT_DIR`). They **move** from there into the library.
+
+- Names come from the files' tags, else from an `Artist - Album (Year)` folder name. When neither
+  says enough, the page asks you.
+- Nothing in the library is overwritten: another version of a song you have stays in the import
+  folder, and the page says so.
+- Music already in `library/Music` is listed too, wherever in it you keep it. Changes show up
+  within an hour, or at once with **Scan again**.
+- Missing covers and years come from MusicBrainz and the Cover Art Archive; turn that off in
+  **Settings → Library**.
+- TVs find it in the **Music** folder of the DLNA server. Reading songs needs `ffmpeg` and `ffprobe`.
+
 ## Jellyfin, Emby and Plex
 
-Point your media server's Movies and Shows libraries at `library/Movies` and `library/TV`.
+Point your media server's Movies, Shows and Music libraries at `library/Movies`, `library/TV`
+and `library/Music`.
 In **Settings → Jellyfin, Emby and Plex**, add the server's address and an API key (Jellyfin,
 Emby) or `X-Plex-Token` (Plex); **Test connection** checks both. Reelyard then asks it to rescan
 about 30 seconds after new files arrive (several imports close together share one rescan).

@@ -41,6 +41,12 @@ export function rate(bps: number) {
   return bps > 0 ? `${bytes(bps)}/s` : "—";
 }
 
+// clock is a song's length: 3:07.
+export function clock(sec: number) {
+  const s = String(sec % 60).padStart(2, "0");
+  return sec >= 3600 ? `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, "0")}:${s}` : `${Math.floor(sec / 60)}:${s}`;
+}
+
 export function duration(sec: number) {
   if (sec < 0 || !isFinite(sec)) return "—";
   if (sec < 60) return `${Math.max(1, Math.round(sec))} s`;

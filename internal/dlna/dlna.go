@@ -677,7 +677,7 @@ func (f slashFS) Open(name string) (fs.File, error) {
 	return f.fsys.Open(filepath.ToSlash(name))
 }
 
-// Video types TVs need to see, registered here because the system's table
+// Video and music types TVs need to see, registered here because the system's table
 // may not have them (Windows, Alpine without /etc/mime.types); dms would
 // otherwise guess from the file's first bytes.
 func init() {
@@ -685,6 +685,8 @@ func init() {
 		".mkv": "video/x-matroska", ".mp4": "video/mp4", ".m4v": "video/mp4", ".avi": "video/avi",
 		".mov": "video/quicktime", ".webm": "video/webm", ".ts": "video/mp2t", ".m2ts": "video/mp2t",
 		".mpg": "video/mpeg", ".mpeg": "video/mpeg", ".wmv": "video/x-ms-wmv",
+		".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4", ".aac": "audio/aac", ".opus": "audio/ogg",
+		".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff", ".wma": "audio/x-ms-wma",
 	} {
 		_ = mime.AddExtensionType(ext, typ)
 	}

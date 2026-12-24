@@ -29,6 +29,7 @@ import (
 	"github.com/reelyard/server/internal/importer"
 	"github.com/reelyard/server/internal/mediaserver"
 	"github.com/reelyard/server/internal/metadata"
+	"github.com/reelyard/server/internal/music"
 	"github.com/reelyard/server/internal/search"
 	"github.com/reelyard/server/internal/store"
 	"github.com/reelyard/server/internal/suppliers"
@@ -38,13 +39,15 @@ import (
 
 // Server holds the API's dependencies.
 type Server struct {
-	Store        *store.Store
-	Auth         *auth.Service
-	Suppliers    *suppliers.Service
-	Meta         *metadata.Service
-	Search       *search.Service
-	Engine       *engine.Engine
-	Importer     *importer.Importer
+	Store     *store.Store
+	Auth      *auth.Service
+	Suppliers *suppliers.Service
+	Meta      *metadata.Service
+	Search    *search.Service
+	Engine    *engine.Engine
+	Importer  *importer.Importer
+	// Music runs the music library; nil in tests that don't need it.
+	Music        *music.Service
 	Tracker      *tracker.Tracker
 	DLNA         *dlna.Server
 	MediaServers *mediaserver.Service
@@ -151,6 +154,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesMedia(mux)
 	s.routesDownloads(mux)
 	s.routesLibrary(mux)
+	s.routesMusic(mux)
 	s.routesCheck(mux)
 	s.routesReplace(mux)
 	s.routesTracking(mux)
