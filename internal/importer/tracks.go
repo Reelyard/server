@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -249,20 +250,26 @@ func ReadSubtitle(libraryDir, rel string) ([]byte, error) {
 
 var srtTimes = regexp.MustCompile(`^(\d+):(\d\d):(\d\d),(\d{3}) --> (\d+):(\d\d):(\d\d),(\d{3})$`)
 
+// srtMs is the time in the four numbers of srtTimes.
+func srtMs(m []string) int {
+	n := make([]int, 4)
+	for i := range n {
+		n[i], _ = strconv.Atoi(m[i])
+	}
+	return ((n[0]*60+n[1])*60+n[2])*1000 + n[3]
+}
+
 // ShiftSRT moves every line by ms. Lines that would end before the video
 // starts are left out.
-func ShiftSRT(b []byte, ms int) ([]byte, error) {
+func ShiftSRT(b []byte, ms int) ([]byte, error) { return retime(b, ms, 1) }
+
+// retime makes every time speed times as late, and then moves it by ms.
+func retime(b []byte, ms int, speed float64) ([]byte, error) {
 	srt, err := ToSRT(b)
 	if err != nil {
 		return nil, err
 	}
-	at := func(m []string) int {
-		n := make([]int, 4)
-		for i := range n {
-			n[i], _ = strconv.Atoi(m[i])
-		}
-		return ((n[0]*60+n[1])*60+n[2])*1000 + n[3] + ms
-	}
+	at := func(m []string) int { return int(math.Round(float64(srtMs(m))*speed)) + ms }
 	clock := func(t int) string {
 		t = max(t, 0)
 		return fmt.Sprintf("%02d:%02d:%02d,%03d", t/3600000, t/60000%60, t/1000%60, t%1000)

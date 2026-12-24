@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, type CheckRow, type Language, type LibraryCheck } from "../api";
+import Match from "../components/Match";
 import Replace from "../components/Replace";
 import { bytes, episodeCode, langName } from "../format";
 
@@ -10,29 +11,30 @@ const videos = (n: number) => count(n, "video");
 export const named = (l: string) => (l ? langName(l) : "a track that doesn't name its language");
 const running = (r: CheckRow) => !!r.job && r.job.state !== "failed";
 
-export type Group = { id: string; type: string; name: string; rows: CheckRow[] };
+type Row = { titleId: string; titleType: string; titleName: string; path: string };
+export type Group<R extends Row = CheckRow> = { id: string; type: string; name: string; rows: R[] };
 
 // groups puts a series' episodes together, in order.
-export function groups(rows: CheckRow[]): Group[] {
-  const by = new Map<string, Group>();
+export function groups<R extends Row>(rows: R[]): Group<R>[] {
+  const by = new Map<string, Group<R>>();
   for (const r of rows) {
     const id = r.titleId.split(":")[0];
     const g = by.get(id) ?? { id, type: r.titleType, name: r.titleName.replace(/\s+S\d+E\d+.*$/, ""), rows: [] };
     g.rows.push(r);
     by.set(id, g);
   }
-  const place = (r: CheckRow) => { const [, s = 0, e = 0] = r.titleId.split(":").map(Number); return s * 10000 + e; };
+  const place = (r: Row) => { const [, s = 0, e = 0] = r.titleId.split(":").map(Number); return s * 10000 + e; };
   for (const g of by.values()) g.rows.sort((a, b) => place(a) - place(b));
   return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function fileName(r: CheckRow) {
+export function fileName(r: Row) {
   const [, s, e] = r.titleId.split(":");
   return s && e ? episodeCode(Number(s), Number(e)) : r.path.split("/").pop();
 }
 
 // Titles lists the titles behind a finding; a series opens to its episodes.
-function Titles({ rows, about, action }: { rows: CheckRow[]; about: (r: CheckRow) => ReactNode; action?: (g: Group) => ReactNode }) {
+export function Titles<R extends Row & { id: number }>({ rows, about, action }: { rows: R[]; about: (r: R) => ReactNode; action?: (g: Group<R>) => ReactNode }) {
   return (
     <ul className="divide-y divide-line border-t border-line">
       {groups(rows).map((g) => (
@@ -102,7 +104,7 @@ export default function Check() {
   const rows = useMemo(() => now?.rows ?? [], [now]);
   const jobs = rows.filter(running);
   const replacing = rows.some((r) => r.replace && r.replace.state !== "failed");
-  const active = !!now && (now.scan.running || now.subtitles.running || now.releases.running || jobs.length > 0 || replacing);
+  const active = !!now && (now.scan.running || now.subtitles.running || now.releases.running || now.match.running || jobs.length > 0 || replacing);
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -190,6 +192,10 @@ export default function Check() {
                   <button className="btn-ghost px-2 py-1 text-xs" disabled={busy} aria-label={`Find subtitles for ${g.name}`} onClick={() => void run(() => api.fixMany("subtitles", ids(g.rows), audio))}>Find</button>
                 )} />
             )}
+          </Section>
+
+          <Section title="Subtitles of the wrong episode">
+            <Match match={now.match} busy={busy || now.scan.running} searching={now.subtitles.running} audio={audio} run={run} />
           </Section>
 
           <Section title="Audio language">

@@ -206,7 +206,23 @@ export type CheckRow = {
 };
 export type SubtitleRun = { running: boolean; done: number; total: number; saved: number; none: number; failed: number; title?: string; error?: string; stopped?: boolean };
 export type ReleaseRun = { running: boolean; done: number; total: number; title?: string; error?: string; stopped?: boolean };
+// A saved subtitle that isn't as it should be.
+export type MatchRow = {
+  id: number; // the subtitle's
+  fileId: number;
+  titleType: string;
+  titleId: string;
+  titleName: string;
+  path: string;
+  lang: string;
+  source: string;
+  state: "move" | "remove" | "retime" | "own" | "short" | "unsure";
+  to?: string; // the title id it belongs to
+  known?: boolean; // it isn't needed there
+};
+export type MatchRun = { running: boolean; done: number; total: number; title?: string; error?: string; stopped?: boolean; right: number; blind: number; failed: number; rows: MatchRow[] };
 export type LibraryCheck = {
+  match: MatchRun;
   releases: ReleaseRun;
   scan: { running: boolean; done: number; total: number };
   files: number;
@@ -488,6 +504,8 @@ export const api = {
   check: (method: "GET" | "POST", audio: string) => request<LibraryCheck>(method, `/library/check?audio=${encodeURIComponent(audio)}`),
   fixMany: (what: "subtitles" | "audio" | "releases" | "replace", ids: number[], audio: string) => request<LibraryCheck>("POST", `/library/check/${what}?audio=${encodeURIComponent(audio)}`, { ids }),
   stopMany: (what: "subtitles" | "audio" | "releases", audio: string) => request<LibraryCheck>("DELETE", `/library/check/${what}?audio=${encodeURIComponent(audio)}`),
+  match: (method: "POST" | "DELETE", audio: string) => request<LibraryCheck>(method, `/library/check/match?audio=${encodeURIComponent(audio)}`),
+  repairSubtitles: (ids: number[], audio: string) => request<LibraryCheck>("POST", `/library/check/match/repair?audio=${encodeURIComponent(audio)}`, { ids }),
   cancelReplacement: (id: number, audio: string) => request<LibraryCheck>("DELETE", `/files/${id}/replacement?audio=${encodeURIComponent(audio)}`),
   activity: (limit = 200) => request<{ activity: Activity[] }>("GET", `/activity?limit=${limit}`).then((r) => r.activity),
   librarySettings: () => request<{ settings: LibrarySettings; libraryDir: string }>("GET", "/settings/library"),

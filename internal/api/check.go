@@ -25,6 +25,9 @@ func (s *Server) routesCheck(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/library/check", s.authed(s.startCheck))
 	mux.Handle("POST /api/v1/library/check/subtitles", s.authed(s.checkSubtitles))
 	mux.Handle("DELETE /api/v1/library/check/subtitles", s.authed(s.stopCheckSubtitles))
+	mux.Handle("POST /api/v1/library/check/match", s.authed(s.startMatch))
+	mux.Handle("DELETE /api/v1/library/check/match", s.authed(s.stopMatch))
+	mux.Handle("POST /api/v1/library/check/match/repair", s.authed(s.repairMatch))
 	mux.Handle("POST /api/v1/library/check/audio", s.authed(s.checkAudio))
 	mux.Handle("DELETE /api/v1/library/check/audio", s.authed(s.stopCheckAudio))
 }
@@ -38,6 +41,7 @@ type libraryCheck struct {
 	seen        map[int64]seenFile
 	subs        subtitleRun
 	releases    releaseRun
+	match       matchRun
 }
 
 type seenFile struct {
@@ -249,7 +253,7 @@ func (s *Server) writeCheck(w http.ResponseWriter, r *http.Request, status int) 
 	for id, f := range c.seen {
 		seen[id] = f
 	}
-	releases := c.releases
+	releases, match := c.releases, c.match
 	found := make(map[int64]foundRelease, len(releases.found))
 	for id, f := range releases.found {
 		found[id] = f
@@ -307,7 +311,7 @@ func (s *Server) writeCheck(w http.ResponseWriter, r *http.Request, status int) 
 		}
 	}
 	writeJSON(w, status, map[string]any{
-		"scan": scan, "files": len(files), "rows": rows, "subtitles": subs, "releases": releases,
+		"scan": scan, "files": len(files), "rows": rows, "subtitles": subs, "releases": releases, "match": match.view(),
 		"canSearch": s.Importer.HasSubtitleSupplier(ctx), "noAudioLang": noLang,
 	})
 }
@@ -433,7 +437,7 @@ func (s *Server) findSubtitles(ctx context.Context, id int64) string {
 	s.check.mu.Lock()
 	s.check.subs.Title = mf.TitleName
 	s.check.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, extractMax) // it may have to read the whole video to compare them
 	defer cancel()
 	res, err := s.Importer.SubtitlesQuietly(ctx, id)
 	if err != nil {

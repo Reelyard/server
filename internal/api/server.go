@@ -130,6 +130,9 @@ func (s *Server) Handler() http.Handler {
 	}
 	s.links = signer
 	s.loadID(context.Background())
+	if s.Importer != nil {
+		s.Importer.SetReference(s.reference)
+	}
 
 	mux := http.NewServeMux()
 	// Public.
