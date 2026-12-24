@@ -221,6 +221,7 @@ function Devices() {
         </p>
         <p className="mt-1 text-sm text-muted">
           To watch in a browser, open <a className="underline" href="/watch/" target="_blank" rel="noreferrer">{location.host}/watch</a> on that computer or phone.
+          For an Android phone or TV, <a className="underline" href="/api/v1/apps/android/Reelyard.apk">download the app</a> on it.
         </p>
         <p className="mt-1 text-sm text-muted">
           On a viewer's device, only the titles that viewer may see appear, and it can't search, track or change anything in Reelyard.

@@ -44,3 +44,23 @@ func TestBrowserApp(t *testing.T) {
 		t.Fatalf("missing file: %d", resp.StatusCode)
 	}
 }
+
+func TestAndroidAppUpdate(t *testing.T) {
+	e := newClientsServer(t)
+	resp, body := get(t, e.srv.URL+"/api/v1/apps/android", "Origin", "https://appassets.androidplatform.net")
+	var info struct {
+		Version, URL string
+		Size         int
+	}
+	if err := json.Unmarshal([]byte(body), &info); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if info.Version == "" || info.Size != len(clientapp.Android) || resp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("%s %v", body, resp.Header)
+	}
+	resp, body = get(t, e.srv.URL+info.URL)
+	// The app needs the length, for its progress and to notice a download cut short.
+	if resp.StatusCode != 200 || body != string(clientapp.Android) || resp.ContentLength != int64(info.Size) {
+		t.Fatalf("app: %d, %d bytes, length %d", resp.StatusCode, len(body), resp.ContentLength)
+	}
+}

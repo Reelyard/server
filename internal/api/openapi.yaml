@@ -90,6 +90,38 @@ paths:
           content:
             text/javascript: {}
 
+  /apps/android:
+    get:
+      tags: [server]
+      summary: The Android app this server carries
+      description: >
+        For phones, tablets and Android TV. Installed apps update themselves from here;
+        Android only accepts an APK signed with the same key as the one installed.
+      security: []
+      responses:
+        "200":
+          description: Its version, and where the APK is
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, size, url]
+                properties:
+                  version: { type: string, example: "0.6.0" }
+                  size: { type: integer, description: Bytes }
+                  url: { type: string, example: /api/v1/apps/android/Reelyard.apk }
+
+  /apps/android/Reelyard.apk:
+    get:
+      tags: [server]
+      summary: The Android app
+      security: []
+      responses:
+        "200":
+          description: APK
+          content:
+            application/vnd.android.package-archive: {}
+
   /devices/pair:
     post:
       tags: [devices]
