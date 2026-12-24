@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -324,9 +325,63 @@ type SubtitleResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// wantedSubtitles are the subtitle languages for a title: its profile's, or
+// the library's when it isn't tracked.
+func (im *Importer) wantedSubtitles(ctx context.Context, titleID string) []string {
+	langs := LoadSettings(ctx, im.o.Store).SubtitleLangs
+	if im.o.SubtitleLangsFor != nil {
+		if l, ok := im.o.SubtitleLangsFor(ctx, titleID); ok {
+			langs = l
+		}
+	}
+	return normalizeLangs(langs)
+}
+
+// MissingSubtitles lists the wanted languages a file has no subtitles in.
+func (im *Importer) MissingSubtitles(ctx context.Context, mf *store.MediaFile) []string {
+	missing := []string{}
+	for _, w := range im.wantedSubtitles(ctx, mf.TitleID) {
+		if !hasBuiltIn(mf, w) && !hasSubFile(mf, w) && !im.hasOtherSub(mf, w) {
+			missing = append(missing, w)
+		}
+	}
+	return missing
+}
+
+// AudioLangs are the audio languages wanted for a title, preferred first;
+// none when it isn't tracked or its profile has none.
+func (im *Importer) AudioLangs(ctx context.Context, titleID string) []string {
+	if im.o.AudioLangsFor == nil {
+		return nil
+	}
+	l, ok := im.o.AudioLangsFor(ctx, titleID)
+	if !ok {
+		return nil
+	}
+	return normalizeLangs(l)
+}
+
+// HasSubtitleSupplier says whether there is anyone to ask for subtitles.
+func (im *Importer) HasSubtitleSupplier(ctx context.Context) bool {
+	if im.o.Suppliers == nil {
+		return false
+	}
+	sups, err := im.o.Suppliers.Enabled(ctx, stremio.ResSubtitles)
+	return err == nil && len(sups) > 0
+}
+
 // Subtitles fetches missing subtitles for a media file, for every wanted
 // language that isn't in the video as text or already saved.
 func (im *Importer) Subtitles(ctx context.Context, mediaID int64) ([]SubtitleResult, error) {
+	return im.subtitles(ctx, mediaID, im.activity)
+}
+
+// SubtitlesQuietly is Subtitles without a line in the activity log.
+func (im *Importer) SubtitlesQuietly(ctx context.Context, mediaID int64) ([]SubtitleResult, error) {
+	return im.subtitles(ctx, mediaID, func(context.Context, string, string, string, string) {})
+}
+
+func (im *Importer) subtitles(ctx context.Context, mediaID int64, activity func(ctx context.Context, level, kind, titleID, msg string)) ([]SubtitleResult, error) {
 	mf, err := im.o.Store.GetMediaFile(ctx, mediaID)
 	if err != nil {
 		return nil, err
@@ -334,20 +389,14 @@ func (im *Importer) Subtitles(ctx context.Context, mediaID int64) ([]SubtitleRes
 	if err := EnsureProbe(ctx, im.o.Store, im.o.LibraryDir, mf); err != nil {
 		im.o.Log.Warn("check file", "media", mf.ID, "err", err)
 	}
-	langsWanted := LoadSettings(ctx, im.o.Store).SubtitleLangs
-	if im.o.SubtitleLangsFor != nil {
-		if l, ok := im.o.SubtitleLangsFor(ctx, mf.TitleID); ok {
-			langsWanted = l
-		}
-	}
-	wanted := normalizeLangs(langsWanted)
+	wanted := im.wantedSubtitles(ctx, mf.TitleID)
 	results := []SubtitleResult{}
 	var missing []string
 	for _, w := range wanted {
 		switch {
 		case hasBuiltIn(mf, w):
 			results = append(results, SubtitleResult{Lang: w, Status: "embedded"})
-		case hasSubFile(mf, w):
+		case hasSubFile(mf, w), im.hasOtherSub(mf, w):
 			results = append(results, SubtitleResult{Lang: w, Status: "present"})
 		default:
 			missing = append(missing, w)
@@ -357,13 +406,16 @@ func (im *Importer) Subtitles(ctx context.Context, mediaID int64) ([]SubtitleRes
 		return results, nil
 	}
 
-	cands, err := im.offers(ctx, mf)
+	cands, silent, err := im.ask(ctx, mf)
 	if err != nil {
 		return results, err
 	}
 	saved := []string{}
 	for _, w := range missing {
 		r := SubtitleResult{Lang: w, Status: "none"}
+		if len(silent) > 0 { // they may well have it
+			r.Status, r.Error = "failed", strings.Join(silent, ", ")+" didn't answer"
+		}
 		tries := pick(w, cands)
 		for i, c := range tries {
 			if i >= 3 {
@@ -386,23 +438,30 @@ func (im *Importer) Subtitles(ctx context.Context, mediaID int64) ([]SubtitleRes
 	}
 	switch {
 	case len(saved) > 0:
-		im.activity(ctx, "info", "subtitles", mf.TitleID, fmt.Sprintf("Saved %s subtitles for %s", strings.Join(saved, ", "), mf.TitleName))
+		activity(ctx, "info", "subtitles", mf.TitleID, fmt.Sprintf("Saved %s subtitles for %s", strings.Join(saved, ", "), mf.TitleName))
+	case len(cands) == 0 && len(silent) > 0:
+		activity(ctx, "warn", "subtitles", mf.TitleID, fmt.Sprintf("Couldn't look for subtitles for %s: %s didn't answer", mf.TitleName, strings.Join(silent, ", ")))
 	case len(cands) == 0:
-		im.activity(ctx, "warn", "subtitles", mf.TitleID, fmt.Sprintf("No subtitle suppliers had anything for %s", mf.TitleName))
+		activity(ctx, "warn", "subtitles", mf.TitleID, fmt.Sprintf("No subtitle suppliers had anything for %s", mf.TitleName))
 	default:
-		im.activity(ctx, "warn", "subtitles", mf.TitleID, fmt.Sprintf("No %s subtitles found for %s", langNames(missing), mf.TitleName))
+		activity(ctx, "warn", "subtitles", mf.TitleID, fmt.Sprintf("No %s subtitles found for %s", langNames(missing), mf.TitleName))
 	}
 	return results, nil
 }
 
 // offers asks every enabled subtitle supplier, in priority order.
 func (im *Importer) offers(ctx context.Context, mf *store.MediaFile) ([]candidate, error) {
+	out, _, err := im.ask(ctx, mf)
+	return out, err
+}
+
+// ask is offers, and the names of the suppliers that didn't answer.
+func (im *Importer) ask(ctx context.Context, mf *store.MediaFile) (out []candidate, silent []string, err error) {
 	sups, err := im.o.Suppliers.Enabled(ctx, stremio.ResSubtitles)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	q := stremio.SubtitleQuery{VideoHash: mf.OSHash, VideoSize: mf.Size, Filename: filepath.Base(mf.Path)}
-	var out []candidate
 	for _, sp := range sups {
 		if !sp.Manifest().Supports(stremio.ResSubtitles, mf.TitleType, mf.TitleID) {
 			continue
@@ -412,6 +471,7 @@ func (im *Importer) offers(ctx context.Context, mf *store.MediaFile) ([]candidat
 		cancel()
 		if err != nil {
 			im.o.Log.Warn("subtitle supplier", "supplier", sp.Name, "err", err)
+			silent = append(silent, sp.Name)
 			continue
 		}
 		for _, s := range subs {
@@ -420,7 +480,7 @@ func (im *Importer) offers(ctx context.Context, mf *store.MediaFile) ([]candidat
 			}
 		}
 	}
-	return out, nil
+	return out, silent, nil
 }
 
 func hasLang(list []string, w string) bool {
@@ -436,6 +496,30 @@ func hasSubFile(mf *store.MediaFile, w string) bool {
 	for _, s := range mf.Subtitles {
 		if _, ok := matches(w, s.Lang); ok {
 			return true
+		}
+	}
+	return false
+}
+
+// hasOtherSub says whether someone else, a person or another program, put a
+// subtitle in a language next to the video: it must not be written over.
+func (im *Importer) hasOtherSub(mf *store.MediaFile, w string) bool {
+	file := filepath.Join(im.o.LibraryDir, filepath.FromSlash(mf.Path))
+	entries, err := os.ReadDir(filepath.Dir(file))
+	if err != nil {
+		return false
+	}
+	stem := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file)) + "."
+	for _, e := range entries {
+		rest, ok := strings.CutPrefix(e.Name(), stem) // en.srt, en.sdh.srt
+		parts := strings.Split(strings.ToLower(rest), ".")
+		if !ok || len(parts) < 2 || !slices.Contains([]string{"srt", "vtt", "ass", "ssa"}, parts[len(parts)-1]) || slices.Contains(parts, "forced") {
+			continue
+		}
+		if l := lang.Normalize(parts[0]); l != "" {
+			if _, ok := matches(w, l); ok {
+				return true
+			}
 		}
 	}
 	return false

@@ -36,6 +36,7 @@ type audioJobs struct {
 type audioJob struct {
 	State string // queued, copying, waiting (someone is watching), failed
 	Error string
+	bulk  bool // one of many, from the library check
 	size  int64
 	tmp   string // the copy being written
 	stop  context.CancelFunc
@@ -112,20 +113,31 @@ func (s *Server) changeAudio(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	x := &s.audioJobs
-	x.mu.Lock()
-	if j := x.jobs[mf.ID]; j != nil && j.State != "failed" {
-		x.mu.Unlock()
+	if !s.startAudio(mf, false, func(context.Context) (*importer.AudioInfo, []int, error) { return info, body.Keep, nil }) {
 		writeError(w, http.StatusConflict, "this file's audio is already being changed")
 		return
+	}
+	s.writeAudio(w, r, http.StatusAccepted, mf.ID)
+}
+
+// audioPlan says how to change a file, when its turn comes. No tracks to
+// keep means that nothing has to change after all.
+type audioPlan func(context.Context) (info *importer.AudioInfo, keep []int, err error)
+
+// startAudio queues a rewrite, unless the file has one already.
+func (s *Server) startAudio(mf *store.MediaFile, bulk bool, plan audioPlan) bool {
+	x := &s.audioJobs
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if j := x.jobs[mf.ID]; j != nil && j.State != "failed" {
+		return false
 	}
 	if x.jobs == nil {
 		x.jobs, x.turn = map[int64]*audioJob{}, make(chan struct{}, 1)
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	j := &audioJob{State: "queued", size: mf.Size, stop: stop}
+	j := &audioJob{State: "queued", bulk: bulk, size: mf.Size, stop: stop}
 	x.jobs[mf.ID] = j
-	x.mu.Unlock()
 	go func() {
 		select {
 		case <-s.closing:
@@ -133,11 +145,11 @@ func (s *Server) changeAudio(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 		}
 	}()
-	go s.runAudio(ctx, j, mf, info, body.Keep)
-	s.writeAudio(w, r, http.StatusAccepted, mf.ID)
+	go s.runAudio(ctx, j, mf, plan)
+	return true
 }
 
-func (s *Server) runAudio(ctx context.Context, j *audioJob, mf *store.MediaFile, info *importer.AudioInfo, keep []int) {
+func (s *Server) runAudio(ctx context.Context, j *audioJob, mf *store.MediaFile, plan audioPlan) {
 	defer j.stop()
 	x := &s.audioJobs
 	set := func(state string) {
@@ -145,14 +157,31 @@ func (s *Server) runAudio(ctx context.Context, j *audioJob, mf *store.MediaFile,
 		j.State = state
 		x.mu.Unlock()
 	}
+	var info *importer.AudioInfo
+	var keep []int
 	run := func() error {
+		// One of many: let the others go first while this one is watched.
+		for j.bulk && s.Readers.Busy(mf.Path) {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(audioPoll):
+			}
+		}
 		select {
 		case x.turn <- struct{}{}:
 			defer func() { <-x.turn }()
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		set("copying")
+		var err error
+		if info, keep, err = plan(ctx); err != nil || len(keep) == 0 {
+			return err
+		}
 		return importer.ChangeAudio(ctx, s.Store, s.Config.LibraryDir, mf, info.Version, keep,
 			func(tmp string) {
 				x.mu.Lock()
@@ -173,6 +202,9 @@ func (s *Server) runAudio(ctx context.Context, j *audioJob, mf *store.MediaFile,
 	}
 	err := run()
 	stopped := ctx.Err() != nil && err != nil
+	if err == nil {
+		s.check.look(context.WithoutCancel(ctx), s, mf.ID)
+	}
 	x.mu.Lock()
 	if err == nil || stopped {
 		delete(x.jobs, mf.ID)
@@ -181,7 +213,7 @@ func (s *Server) runAudio(ctx context.Context, j *audioJob, mf *store.MediaFile,
 	}
 	x.mu.Unlock()
 	switch {
-	case stopped:
+	case stopped || err == nil && len(keep) == 0:
 	case err != nil:
 		s.Log.Warn("change audio", "file", mf.ID, "err", err)
 		s.activity("error", mf.TitleID, fmt.Sprintf("Couldn't change the audio of %s: %s", mf.TitleName, err))

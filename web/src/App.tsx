@@ -4,6 +4,7 @@ import { api, type User } from "./api";
 import Layout from "./components/Layout";
 import AuthPage from "./pages/AuthPage";
 import Activity from "./pages/Activity";
+import Check from "./pages/Check";
 import Dashboard from "./pages/Dashboard";
 import Downloads from "./pages/Downloads";
 import Profiles from "./pages/Profiles";
@@ -73,6 +74,7 @@ export default function App() {
           <Route element={<Layout user={phase.user} onSignOut={() => setPhase({ kind: "login" })} />}>
             <Route index element={<Dashboard />} />
             <Route path="titles" element={<Titles />} />
+            <Route path="check" element={<Check />} />
             <Route path="search" element={<Search />} />
             <Route path="browse" element={<Browse />} />
             <Route path="title/:type/:id" element={<Title />} />

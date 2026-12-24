@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,15 +23,23 @@ const MethodRemux = "remux"
 // remuxExts are containers whose default-track flag players respect.
 var remuxExts = map[string]bool{".mkv": true, ".webm": true, ".mp4": true, ".m4v": true, ".mov": true}
 
+// asideTitle matches the names of tracks that aren't the film's own sound:
+// commentaries, and descriptions for blind viewers.
+var asideTitle = regexp.MustCompile(`(?i)comment|coment|kommentar|descri`)
+
+// inLanguage says whether a track is the film's own sound in a language.
+func (t AudioTrack) inLanguage(l string) bool {
+	return t.Lang != "" && sameBase(lang.Normalize(l), t.Lang) && !asideTitle.MatchString(t.Title)
+}
+
 // preferredTrack returns the audio track to play first: one in the first
 // preferred language the file has (the one already marked default if
 // there are several), or -1.
 func preferredTrack(tracks []AudioTrack, prefs []string) int {
 	for _, want := range prefs {
-		want = lang.Normalize(want)
 		found := -1
 		for i, t := range tracks {
-			if t.Lang == "" || !sameBase(want, t.Lang) {
+			if !t.inLanguage(want) {
 				continue
 			}
 			if found < 0 || (t.Default && !tracks[found].Default) {

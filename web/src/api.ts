@@ -183,6 +183,32 @@ export type SubtitleOffer = { key: string; supplier: string; sourceId: string; l
 export type AudioTrack = { lang: string; default: boolean; codec: string; channels: number; title?: string };
 export type AudioJob = { state: "queued" | "copying" | "waiting" | "failed"; percent?: number; error?: string };
 export type FileAudio = { file: MediaFile; audio: { tracks: AudioTrack[]; version: string; problem?: string }; job: AudioJob | null };
+export type CheckRow = {
+  id: number;
+  titleType: string;
+  titleId: string;
+  titleName: string;
+  path: string;
+  size: number;
+  subtitles: string[]; // wanted languages it has none in
+  lastSearch?: "none" | "failed";
+  audio: string[]; // "" for a track that doesn't name its language
+  playFirst?: string;
+  noAudio?: string;
+  unsure?: boolean;
+  shared?: boolean;
+  problem?: string;
+  job?: AudioJob;
+};
+export type SubtitleRun = { running: boolean; done: number; total: number; saved: number; none: number; failed: number; title?: string; error?: string; stopped?: boolean };
+export type LibraryCheck = {
+  scan: { running: boolean; done: number; total: number };
+  files: number;
+  rows: CheckRow[];
+  subtitles: SubtitleRun;
+  canSearch: boolean;
+  noAudioLang: number; // files of titles without an audio language
+};
 export type SubtitleChange = { file: MediaFile; firstLine?: { at: number; text: string } };
 export type MediaFile = {
   id: number;
@@ -452,6 +478,10 @@ export const api = {
   audio: (id: number) => request<FileAudio>("GET", `/files/${id}/audio`),
   changeAudio: (id: number, version: string, keep: number[]) => request<FileAudio>("POST", `/files/${id}/audio`, { version, keep }),
   stopAudio: (id: number) => request<FileAudio>("DELETE", `/files/${id}/audio`),
+  // The library check; audio is the language for titles that have none set.
+  check: (method: "GET" | "POST", audio: string) => request<LibraryCheck>(method, `/library/check?audio=${encodeURIComponent(audio)}`),
+  fixMany: (what: "subtitles" | "audio", ids: number[], audio: string) => request<LibraryCheck>("POST", `/library/check/${what}?audio=${encodeURIComponent(audio)}`, { ids }),
+  stopMany: (what: "subtitles" | "audio", audio: string) => request<LibraryCheck>("DELETE", `/library/check/${what}?audio=${encodeURIComponent(audio)}`),
   activity: (limit = 200) => request<{ activity: Activity[] }>("GET", `/activity?limit=${limit}`).then((r) => r.activity),
   librarySettings: () => request<{ settings: LibrarySettings; libraryDir: string }>("GET", "/settings/library"),
   saveLibrarySettings: (s: Partial<LibrarySettings>) => request<{ settings: LibrarySettings; libraryDir: string }>("PUT", "/settings/library", s),
