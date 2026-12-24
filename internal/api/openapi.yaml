@@ -369,6 +369,58 @@ paths:
                               progress: { $ref: "#/components/schemas/Progress" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /library/music:
+    get:
+      tags: [library]
+      summary: Every album, by artist and year
+      description: Empty when there is no music, or on the device of a viewer who only sees some titles.
+      responses:
+        "200":
+          description: Albums
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [albums]
+                properties:
+                  albums: { type: array, items: { $ref: "#/components/schemas/MusicAlbum" } }
+
+  /library/music/{id}:
+    get:
+      tags: [library]
+      summary: One album with its songs, in playing order
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: The album
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [album, tracks]
+                properties:
+                  album: { $ref: "#/components/schemas/MusicAlbum" }
+                  tracks: { type: array, items: { $ref: "#/components/schemas/MusicTrack" } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /library/music/{id}/cover:
+    get:
+      tags: [library]
+      summary: An album's cover
+      description: Use the signed link in the album's `cover`.
+      security: [{ signedLink: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: sig, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The image
+          content:
+            image/*: {}
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /library/{id}/play:
     post:
       tags: [playback]
@@ -441,6 +493,24 @@ paths:
         "200": { description: The whole file }
         "206": { description: Part of the file }
         "403": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+
+  /play/music/{id}:
+    get:
+      tags: [playback]
+      summary: A song, with byte ranges
+      description: Open the signed `url` of a song, which works for 8 hours, or send a token.
+      security: [{ device: [] }, { signedLink: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: exp, in: query, schema: { type: integer } }
+        - { name: sig, in: query, schema: { type: string } }
+        - { name: Range, in: header, schema: { type: string, example: bytes=0- } }
+      responses:
+        "200": { description: The whole file }
+        "206": { description: Part of the file }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
 
   /subtitles/{id}:
@@ -614,6 +684,33 @@ components:
         episodes: { type: integer }
         seasons: { type: array, items: { type: integer } }
         lastImportedAt: { type: string, format: date-time }
+
+    MusicAlbum:
+      type: object
+      required: [id, artist, title, tracks, durationSec, addedAt]
+      properties:
+        id: { type: integer }
+        artist: { type: string }
+        title: { type: string }
+        year: { type: integer }
+        cover: { type: string, description: Signed link; missing when it has none }
+        tracks: { type: integer, description: How many songs }
+        durationSec: { type: integer }
+        addedAt: { type: string, format: date-time }
+
+    MusicTrack:
+      type: object
+      required: [id, title, artist, durationSec, codec, contentType, url]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        artist: { type: string }
+        disc: { type: integer }
+        track: { type: integer }
+        durationSec: { type: integer }
+        codec: { type: string, description: ffprobe's name, example: flac }
+        contentType: { type: string, example: audio/flac }
+        url: { type: string, description: Plays the song without a header, for 8 hours }
 
     MediaFile:
       type: object
