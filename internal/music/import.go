@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -106,6 +109,62 @@ func (s *Service) FinishUpload(batch string) error {
 	}
 	s.take(name, Names{})
 	return nil
+}
+
+func newBatch() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// ErrNoMusic is a download without a song in it.
+var ErrNoMusic = errors.New("there is no music in this download")
+
+func hasMusic(name string) bool { return isAudio(name) || ext(name) == ".zip" }
+
+// HasMusic reports whether any of the named files can be imported.
+func HasMusic(files []string) bool { return slices.ContainsFunc(files, hasMusic) }
+
+// AddDownload takes a finished download (a file or a folder) into the
+// library. The download itself stays, so it can go on being shared: the songs
+// are linked, or copied when that's not possible.
+func (s *Service) AddDownload(ctx context.Context, src string) error {
+	if s.ffprobe == "" {
+		return ErrNoTools
+	}
+	fi, err := os.Stat(src)
+	if err != nil {
+		return fmt.Errorf("the downloaded files are missing: %w", err)
+	}
+	root := filepath.Dir(src)
+	files := []file{{rel: filepath.Base(src), abs: src, size: fi.Size()}}
+	if fi.IsDir() {
+		if files, _, err = walk(ctx, root, filepath.Base(src)); err != nil {
+			return err
+		}
+	}
+	if !slices.ContainsFunc(files, func(f file) bool { return hasMusic(f.rel) }) {
+		return ErrNoMusic
+	}
+	batch := newBatch()
+	tmp := filepath.Join(s.o.ImportDir, "."+uploadPrefix+batch)
+	defer os.RemoveAll(tmp) // nothing is left there once it's handed over
+	for _, f := range files {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !isAudio(f.rel) && !extraExts[ext(f.rel)] && ext(f.rel) != ".zip" {
+			continue
+		}
+		parts := strings.Split(f.rel, "/")
+		for i, p := range parts {
+			parts[i] = component(p)
+		}
+		if _, err := importer.Place(f.abs, filepath.Join(append([]string{tmp}, parts...)...)); err != nil {
+			return err
+		}
+	}
+	return s.FinishUpload(batch)
 }
 
 // ImportAs files a folder of the import folder under names the user gave.

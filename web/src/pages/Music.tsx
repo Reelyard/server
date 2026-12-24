@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Link } from "react-router";
-import { api, type MusicAlbum, type MusicProblem, type MusicStatus } from "../api";
+import { api, type MusicAlbum, type MusicFetch, type MusicProblem, type MusicStatus } from "../api";
+import { ArchiveSearch } from "../components/Archive";
 import { fromDrop, fromInput, uploadMusic, usable, type Picked } from "../upload";
 
 export function Cover({ album, className = "" }: { album: MusicAlbum; className?: string }) {
@@ -23,8 +24,9 @@ export function Cover({ album, className = "" }: { album: MusicAlbum; className?
   );
 }
 
-// useMusicEvents calls reload whenever the music library changed.
-export function useMusicEvents(reload: () => void) {
+// useMusicEvents calls reload whenever the music library changed, and
+// onFetches with the downloads from the Internet Archive as they progress.
+export function useMusicEvents(reload: () => void, onFetches?: (list: MusicFetch[]) => void) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const es = new EventSource("/api/v1/stream");
@@ -32,25 +34,27 @@ export function useMusicEvents(reload: () => void) {
       clearTimeout(timer); // several changes come close together
       timer = setTimeout(reload, 300);
     });
+    if (onFetches) es.addEventListener("music-fetches", (e) => onFetches(JSON.parse((e as MessageEvent).data)));
     return () => {
       clearTimeout(timer);
       es.close();
     };
-  }, [reload]);
+  }, [reload, onFetches]);
 }
 
 export default function Music() {
   const [albums, setAlbums] = useState<MusicAlbum[] | null>(null);
   const [status, setStatus] = useState<MusicStatus | null>(null);
+  const [fetches, setFetches] = useState<MusicFetch[]>([]);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<"artist" | "added">("artist");
 
   const load = useCallback(() => {
-    api.music().then((r) => (setAlbums(r.albums), setStatus(r.status), setError(""))).catch((e) => setError(e.message));
+    api.music().then((r) => (setAlbums(r.albums), setStatus(r.status), setFetches(r.status.fetches), setError(""))).catch((e) => setError(e.message));
   }, []);
   useEffect(load, [load]);
-  useMusicEvents(load);
+  useMusicEvents(load, setFetches);
 
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = (albums ?? []).filter((a) => words.every((w) => `${a.artist} ${a.title} ${a.year ?? ""}`.toLowerCase().includes(w)));
@@ -81,6 +85,7 @@ export default function Music() {
         </p>
       )}
       {status?.tools && <AddMusic status={status} />}
+      {status?.tools && <ArchiveSearch fetches={fetches} />}
       {status?.problems.map((p) => <Problem key={p.folder + p.reason} problem={p} importDir={status.importDir} />)}
       {!albums && !error && <p className="text-muted">Loading…</p>}
       {albums && albums.length > 0 && (
@@ -123,12 +128,44 @@ function AddMusic({ status }: { status: MusicStatus }) {
   const [over, setOver] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [magnet, setMagnet] = useState("");
+  const [torrentAdded, setTorrentAdded] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
-  async function add(picked: Picked[]) {
+  async function addTorrents(torrents: Picked[]) {
+    try {
+      for (const t of torrents) await api.addMusicTorrent(t.file);
+      setTorrentAdded(true);
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't add the torrent." });
+    }
+  }
+
+  async function addMagnet(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setTorrentAdded(false);
+    try {
+      await api.addMusicMagnet(magnet);
+      setMagnet("");
+      setTorrentAdded(true);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't add the torrent." });
+    }
+  }
+
+  async function add(all: Picked[]) {
+    setTorrentAdded(false);
+    const torrents = all.filter((p) => /\.torrent$/i.test(p.path));
+    const picked = all.filter((p) => !torrents.includes(p));
+    if (torrents.length > 0) {
+      setMsg(null);
+      await addTorrents(torrents);
+      if (picked.length === 0) return;
+    }
     const list = usable(picked);
     if (list.length === 0) return setMsg({ ok: false, text: "There is no music in what you picked." });
     setMsg(null);
@@ -162,7 +199,7 @@ function AddMusic({ status }: { status: MusicStatus }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-semibold">Add music</h2>
-          <p className="text-sm text-muted">Drop albums here: folders, songs, or the .zip a store gives you.</p>
+          <p className="text-sm text-muted">Drop albums here: folders, songs, the .zip a store gives you, or a .torrent file.</p>
         </div>
         {progress === null ? (
           <div className="flex flex-wrap gap-2">
@@ -173,13 +210,23 @@ function AddMusic({ status }: { status: MusicStatus }) {
           <button className="btn-ghost" onClick={() => abort.current?.abort()}>Cancel</button>
         )}
       </div>
-      <input ref={files} type="file" multiple hidden accept="audio/*,.flac,.m4a,.opus,.ape,.wv,.dsf,.zip" onChange={(e) => (e.target.files && add(fromInput(e.target.files)), (e.target.value = ""))} />
+      <input ref={files} type="file" multiple hidden accept="audio/*,.flac,.m4a,.opus,.ape,.wv,.dsf,.zip,.torrent" onChange={(e) => (e.target.files && add(fromInput(e.target.files)), (e.target.value = ""))} />
       <input ref={(el) => ((folder.current = el), el?.setAttribute("webkitdirectory", ""))} type="file" hidden onChange={(e) => (e.target.files && add(fromInput(e.target.files)), (e.target.value = ""))} />
       {progress !== null && (
         <div className="flex items-center gap-3 text-sm">
           <progress className="h-2 flex-1 accent-[var(--hb-deep)]" value={progress} max={1} aria-label="Upload" />
           <span className="tabular-nums text-muted">{Math.floor(progress * 100)}%</span>
         </div>
+      )}
+      <form onSubmit={addMagnet} className="flex flex-wrap gap-2">
+        <label htmlFor="magnet" className="sr-only">Magnet link</label>
+        <input id="magnet" className="input min-w-0 flex-1 basis-56" placeholder="Or paste a magnet link" autoComplete="off" spellCheck={false} value={magnet} onChange={(e) => setMagnet(e.target.value)} />
+        <button className="btn-ghost" disabled={!magnet.trim()}>Download</button>
+      </form>
+      {torrentAdded && (
+        <p role="status" className="rounded-lg bg-ok-soft px-3 py-2 text-sm text-ok">
+          Added to <Link to="/downloads" className="underline">Downloads</Link>. The album appears below once it's finished.
+        </p>
       )}
       {msg && <p role="status" className={`rounded-lg px-3 py-2 text-sm ${msg.ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{msg.text}</p>}
       <p className="text-xs text-muted">

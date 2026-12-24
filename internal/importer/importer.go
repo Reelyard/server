@@ -58,6 +58,9 @@ type Options struct {
 	AfterImport func()
 	// OnImported runs after a successful import (e.g. to refresh Jellyfin).
 	OnImported func()
+	// Music takes a finished music download (a file or folder) into the
+	// music library; may be nil.
+	Music func(ctx context.Context, src string) error
 	// Readers knows which library files are being watched; may be nil.
 	Readers *Readers
 }
@@ -172,6 +175,9 @@ func (im *Importer) Import(ctx context.Context, id int64) (err error) {
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+	if d.TitleType == store.TitleMusic && im.o.Music != nil {
+		return im.importMusic(ctx, d)
+	}
 	if d.TitleType == "" || d.TitleID == "" {
 		return im.o.Downloads.SetImport(ctx, id, store.ImportSkipped, "Not linked to a movie or episode, so it stays in the download folder.")
 	}
@@ -263,6 +269,26 @@ func (im *Importer) Import(ctx context.Context, id int64) (err error) {
 		im.o.Log.Warn("subtitles", "media", mf.ID, "err", err)
 	}
 	return nil
+}
+
+// importMusic hands a finished music download to the music library, which
+// sorts and names the songs itself.
+func (im *Importer) importMusic(ctx context.Context, d *engine.Status) error {
+	_ = im.o.Downloads.SetImport(ctx, d.ID, store.ImportImporting, "")
+	err := errors.New("the download has no file yet")
+	if d.FilePath != "" {
+		err = im.o.Music(ctx, filepath.Join(im.o.DownloadDir, d.FilePath))
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return err // stopping: done again at the next start
+		}
+		msg := friendly(err)
+		_ = im.o.Downloads.SetImport(ctx, d.ID, store.ImportFailed, msg)
+		im.activity(ctx, "error", "import", "", fmt.Sprintf("Couldn't add %s to the music library: %s", d.Name, msg))
+		return err
+	}
+	return im.o.Downloads.SetImport(ctx, d.ID, store.ImportImported, "")
 }
 
 // videoFile finds the file to import: the selected file, or the largest

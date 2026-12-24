@@ -182,11 +182,15 @@ func (s *Service) mb(ctx context.Context, p string, dst any) error {
 }
 
 func (s *Service) get(ctx context.Context, u string, limit int64) ([]byte, error) {
+	return s.getAs(ctx, s.o.UserAgent, u, limit)
+}
+
+func (s *Service) getAs(ctx context.Context, agent, u string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", s.o.UserAgent)
+	req.Header.Set("User-Agent", agent)
 	resp, err := s.http.Do(req)
 	if err != nil {
 		return nil, err

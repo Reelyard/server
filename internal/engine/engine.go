@@ -324,6 +324,8 @@ type AddRequest struct {
 	// Seeders the release had when it was found (nil: not known). The
 	// queue starts the best-seeded downloads first.
 	Seeders *int
+
+	info []byte // the torrent's metadata, when a .torrent file gave it
 }
 
 // Add queues a download.
@@ -355,6 +357,10 @@ func (e *Engine) Add(ctx context.Context, r AddRequest) (*Status, error) {
 		return nil, err
 	}
 	e.mu.Lock()
+	if r.info != nil {
+		// Saved like metadata from peers, so none need asking for it.
+		e.saveMeta(ih, metainfo.MetaInfo{InfoBytes: r.info})
+	}
 	j := &job{d: *d}
 	e.jobs[d.ID] = j
 	if len(r.Peers) > 0 {
@@ -408,13 +414,15 @@ func (e *Engine) start(j *job) error {
 	}
 	ih := metainfo.NewHashFromHex(j.d.InfoHash)
 	opts := torrent.AddTorrentOpts{InfoHash: ih}
+	private := false
 	if mi, err := metainfo.LoadFromFile(e.metaPath(j.d.InfoHash)); err == nil {
 		opts.InfoBytes = mi.InfoBytes
+		private = isPrivate(mi)
 	}
 	t, _ := e.client.AddTorrentOpt(opts)
 	var trackers []string
 	trackers = append(trackers, j.d.Sources...)
-	if !e.opts.NoDefaultTrackers {
+	if !e.opts.NoDefaultTrackers && !private {
 		trackers = append(trackers, DefaultTrackers...)
 	}
 	if len(trackers) > 0 {
@@ -472,11 +480,7 @@ func (e *Engine) onInfo(j *job) {
 	// Save the metadata first: a download that waits for disk space
 	// starts again without fetching it from peers.
 	if _, err := os.Stat(e.metaPath(j.d.InfoHash)); err != nil {
-		mi := t.Metainfo()
-		if f, err := os.Create(e.metaPath(j.d.InfoHash)); err == nil {
-			_ = mi.Write(f)
-			f.Close()
-		}
+		e.saveMeta(j.d.InfoHash, t.Metainfo())
 	}
 	if j.d.State == store.StateSeeding && !e.hasData(j) {
 		e.dataGone(j)
@@ -531,6 +535,16 @@ func (e *Engine) dataGone(j *job) {
 	e.setState(j, store.StateFailed, "The downloaded files are missing from the download folder.")
 	e.opts.Log.Warn("download files are missing", "id", j.d.ID)
 	e.activity("warn", j.d.TitleID, "The files of "+name+" are missing from the download folder")
+}
+
+func (e *Engine) saveMeta(ih string, mi metainfo.MetaInfo) {
+	f, err := os.Create(e.metaPath(ih))
+	if err != nil {
+		e.opts.Log.Warn("save torrent metadata", "infohash", ih, "err", err)
+		return
+	}
+	_ = mi.Write(f)
+	f.Close()
 }
 
 func (e *Engine) metaPath(ih string) string {

@@ -65,6 +65,13 @@ type Service struct {
 	ready    map[string]Names  // import folders to take now, with names the user gave
 	seen     map[string]string // import folder → its state at the last look
 	failed   map[string]failure
+
+	archiveBase string
+	fetchHTTP   *http.Client // no overall time limit: albums are big
+	fetchWake   chan struct{}
+	fetches     []*Fetch // guarded by mu
+	stopFetch   context.CancelFunc
+	retryWait   time.Duration
 }
 
 // Problem is music in the import folder that couldn't be filed.
@@ -96,6 +103,8 @@ type Status struct {
 	Waiting  int       `json:"waiting"`
 	Problems []Problem `json:"problems"`
 	Settings Settings  `json:"settings"`
+	// Fetches are the albums coming from the Internet Archive.
+	Fetches []Fetch `json:"fetches"`
 }
 
 // Settings are the user's choices.
@@ -124,6 +133,7 @@ func New(o Options) *Service {
 		mbBase: "https://musicbrainz.org/ws/2", caaBase: "https://coverartarchive.org",
 		limit: rate.NewLimiter(rate.Every(1100*time.Millisecond), 1),
 		wake:  make(chan struct{}, 1), lookup: make(chan struct{}, 1),
+		archiveBase: "https://archive.org", fetchHTTP: &http.Client{}, fetchWake: make(chan struct{}, 1), retryWait: 5 * time.Second,
 		ready: map[string]Names{}, seen: map[string]string{}, failed: map[string]failure{}, rescan: true,
 	}
 	s.ffprobe, _ = exec.LookPath("ffprobe")
@@ -158,6 +168,12 @@ func (s *Service) Run(ctx context.Context) {
 		return
 	}
 	go s.runLookups(ctx)
+	fetching := make(chan struct{})
+	go func() {
+		defer close(fetching)
+		s.runFetches(ctx)
+	}()
+	defer func() { <-fetching }()
 	t := time.NewTicker(pollEvery)
 	defer t.Stop()
 	last := time.Now()
@@ -210,6 +226,7 @@ func (s *Service) Status(ctx context.Context) Status {
 	return Status{
 		ImportDir: s.o.ImportDir, MusicDir: filepath.Join(s.o.LibraryDir, Folder), Tools: s.ffprobe != "",
 		Busy: s.busy, Waiting: s.waiting, Problems: append([]Problem{}, s.problems...), Settings: LoadSettings(ctx, s.o.Store),
+		Fetches: s.fetchList(),
 	}
 }
 

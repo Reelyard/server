@@ -426,6 +426,26 @@ export type MusicStatus = {
   waiting: number;
   problems: MusicProblem[];
   settings: MusicSettings;
+  fetches: MusicFetch[];
+};
+export type ArchiveAlbum = {
+  id: string;
+  artist: string;
+  title: string;
+  date?: string;
+  kind: "concert" | "netlabel" | "record";
+  formats: ("flac" | "mp3")[];
+  url: string;
+};
+export type MusicFetch = {
+  id: string;
+  format: "flac" | "mp3";
+  artist: string;
+  title: string;
+  state: "waiting" | "downloading" | "failed";
+  error?: string;
+  size: number;
+  done: number;
 };
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -557,6 +577,12 @@ export const api = {
   musicAlbum: (id: number) => request<{ album: MusicAlbum; tracks: MusicTrack[] }>("GET", `/music/albums/${id}`),
   scanMusic: () => request<void>("POST", "/music/scan"),
   importMusic: (folder: string, artist: string, album: string, year: number) => request<void>("POST", "/music/import", { folder, artist, album, year }),
+  addMusicMagnet: (magnet: string) => request<{ download: Download }>("POST", "/music/torrents", { magnet }),
+  addMusicTorrent: (file: Blob) => request<{ download: Download }>("POST", "/music/torrents", new Blob([file], { type: "application/x-bittorrent" })),
+  searchArchive: (q: string) => request<{ albums: ArchiveAlbum[]; total: number }>("GET", `/music/archive?q=${encodeURIComponent(q)}`),
+  fetchArchive: (a: Pick<MusicFetch, "id" | "format" | "artist" | "title">) =>
+    request<void>("POST", "/music/archive", { id: a.id, format: a.format, artist: a.artist, title: a.title }),
+  cancelArchive: (id: string) => request<void>("DELETE", `/music/archive/${encodeURIComponent(id)}`),
   saveMusicSettings: (s: MusicSettings) => request<MusicSettings>("PUT", "/settings/music", s),
   languages: () => request<{ languages: Language[] }>("GET", "/languages").then((r) => r.languages),
 
