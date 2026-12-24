@@ -5,16 +5,13 @@
 set -eu
 
 bin=${1:?usage: smoke.sh <binary>}
-addr=127.0.0.1:${SMOKE_PORT:-18787}
+# A port of its own: with a fixed one, two runs at once (several worktrees) could
+# test each other's server.
+addr=127.0.0.1:${SMOKE_PORT:-$((20000 + $$ % 10000))}
 dir=$(mktemp -d)
 pid=
 cleanup() {
-	# How the server ends when stopped isn't checked: under load it can be
-	# before it handles signals, and "terminated" would fail the whole test.
-	if [ -n "$pid" ]; then
-		kill "$pid" 2>/dev/null || true
-		wait "$pid" 2>/dev/null || true
-	fi
+	[ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
 	rm -rf "$dir"
 }
 trap cleanup EXIT INT TERM
