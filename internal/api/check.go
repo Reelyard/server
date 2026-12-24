@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -353,6 +354,9 @@ func (s *Server) checkSubtitles(w http.ResponseWriter, r *http.Request) {
 	if last == nil {
 		last = map[int64]string{}
 	}
+	// The ones that came up empty before go last, so that a search that
+	// ends early gets further the next time.
+	slices.SortStableFunc(ids, func(a, b int64) int { return cmp.Compare(min(1, len(last[a])), min(1, len(last[b]))) })
 	c.subs = subtitleRun{Running: true, Total: len(ids), last: last, stop: stop}
 	c.mu.Unlock()
 	go s.runSubtitles(ctx, ids)

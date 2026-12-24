@@ -207,6 +207,21 @@ func TestLibraryCheck(t *testing.T) {
 		t.Errorf("activity: %+v", acts)
 	}
 
+	// Suppliers that never have anything don't matter while another answers.
+	for i, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
+		useless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/manifest.json" {
+				http.Error(w, "no", status)
+				return
+			}
+			fmt.Fprintf(w, `{"id":"t.useless%d","version":"1.0.0","name":"Useless %d","types":["movie"],"idPrefixes":["tt"],"resources":["subtitles"]}`, i, i)
+		}))
+		t.Cleanup(useless.Close)
+		if _, err := (&suppliers.Service{Store: e.st, Client: stremio.New("test")}).Add(t.Context(), useless.URL+"/manifest.json"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// A supplier that stops answering isn't asked over and over.
 	down.Store(true)
 	list := []string{}
@@ -218,5 +233,11 @@ func TestLibraryCheck(t *testing.T) {
 	v, _ = until("given up", func(v view, _ map[int64]checkRow) bool { return !v.Subtitles.Running })
 	if s := v.Subtitles; s.Failed != subtitleGiveUp || s.Error == "" {
 		t.Errorf("run with the supplier down: %+v (asked %d times)", s, asked.Load())
+	}
+	down.Store(false)
+	call("POST", "/subtitles", `{"ids":[`+strings.Join(list, ",")+`]}`, 202)
+	v, _ = until("searched", func(v view, _ map[int64]checkRow) bool { return !v.Subtitles.Running })
+	if s := v.Subtitles; s.None != len(list) || s.Failed != 0 || s.Error != "" {
+		t.Errorf("run with one good supplier: %+v", s)
 	}
 }
