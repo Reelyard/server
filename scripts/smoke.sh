@@ -5,7 +5,9 @@
 set -eu
 
 bin=${1:?usage: smoke.sh <binary>}
-addr=127.0.0.1:${SMOKE_PORT:-18787}
+# A port of its own: with a fixed one, two runs at once (several worktrees) could
+# test each other's server.
+addr=127.0.0.1:${SMOKE_PORT:-$((20000 + $$ % 10000))}
 dir=$(mktemp -d)
 pid=
 cleanup() {

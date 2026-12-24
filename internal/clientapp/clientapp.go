@@ -1,9 +1,10 @@
-// Package clientapp carries the newest Reelyard app, for browsers and for
-// Samsung TVs. A TV app can't reinstall itself, so the one installed fetches
+// Package clientapp carries the newest Reelyard app, for browsers,
+// Samsung TVs and Android. A TV app can't reinstall itself, so the one installed fetches
 // this script from the server, checks its signature and runs it from then on.
+// The Android app fetches the whole APK and has Android install it.
 //
-// The files in web/ and tizen/ are built and signed in Reelyard/clients, with
-// `npm run release`. Don't edit them: TVs refuse anything else.
+// The files in web/, tizen/ and android/ are built and signed in Reelyard/clients, with
+// `npm run release`. Don't edit them: TVs and phones refuse anything else.
 package clientapp
 
 import (
@@ -31,6 +32,21 @@ var Tizen []byte
 
 //go:embed tizen/app.json
 var tizenInfo []byte
+
+// Android is the app for Android phones, tablets and TVs: a signed APK.
+//
+//go:embed android/Reelyard.apk
+var Android []byte
+
+//go:embed android/app.json
+var androidInfo []byte
+
+// AndroidInfo returns the Android app's version. The signature is inside the APK.
+func AndroidInfo() (Info, error) {
+	var i Info
+	err := json.Unmarshal(androidInfo, &i)
+	return i, err
+}
 
 // Info describes an app this server carries.
 type Info struct {
