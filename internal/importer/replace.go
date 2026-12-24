@@ -227,7 +227,7 @@ func (im *Importer) renewSubtitles(ctx context.Context, id int64) {
 		return
 	}
 	if slices.ContainsFunc(mf.Subtitles, func(s store.SubtitleFile) bool { return s.Source != SourceUpload }) {
-		cands, _, _ := im.ask(ctx, mf)
+		cands, _, _, _ := im.ask(ctx, mf)
 		for _, s := range mf.Subtitles {
 			if s.Source == SourceUpload {
 				continue

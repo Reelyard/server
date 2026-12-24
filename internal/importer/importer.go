@@ -427,7 +427,7 @@ func (im *Importer) subtitles(ctx context.Context, mediaID int64, activity func(
 		return results, nil
 	}
 
-	cands, silent, err := im.ask(ctx, mf)
+	cands, silent, answered, err := im.ask(ctx, mf)
 	if err != nil {
 		return results, err
 	}
@@ -435,7 +435,10 @@ func (im *Importer) subtitles(ctx context.Context, mediaID int64, activity func(
 	for _, w := range missing {
 		r := SubtitleResult{Lang: w, Status: "none"}
 		if len(silent) > 0 { // they may well have it
-			r.Status, r.Error = "failed", strings.Join(silent, ", ")+" didn't answer"
+			r.Error = strings.Join(silent, ", ") + " didn't answer"
+			if !answered {
+				r.Status = "failed"
+			}
 		}
 		tries := pick(w, cands)
 		for i, c := range tries {
@@ -460,7 +463,7 @@ func (im *Importer) subtitles(ctx context.Context, mediaID int64, activity func(
 	switch {
 	case len(saved) > 0:
 		activity(ctx, "info", "subtitles", mf.TitleID, fmt.Sprintf("Saved %s subtitles for %s", strings.Join(saved, ", "), mf.TitleName))
-	case len(cands) == 0 && len(silent) > 0:
+	case len(silent) > 0 && !answered:
 		activity(ctx, "warn", "subtitles", mf.TitleID, fmt.Sprintf("Couldn't look for subtitles for %s: %s didn't answer", mf.TitleName, strings.Join(silent, ", ")))
 	case len(cands) == 0:
 		activity(ctx, "warn", "subtitles", mf.TitleID, fmt.Sprintf("No subtitle suppliers had anything for %s", mf.TitleName))
@@ -472,15 +475,17 @@ func (im *Importer) subtitles(ctx context.Context, mediaID int64, activity func(
 
 // offers asks every enabled subtitle supplier, in priority order.
 func (im *Importer) offers(ctx context.Context, mf *store.MediaFile) ([]candidate, error) {
-	out, _, err := im.ask(ctx, mf)
+	out, _, _, err := im.ask(ctx, mf)
 	return out, err
 }
 
-// ask is offers, and the names of the suppliers that didn't answer.
-func (im *Importer) ask(ctx context.Context, mf *store.MediaFile) (out []candidate, silent []string, err error) {
+// ask is offers, the names of the suppliers that didn't answer, and whether
+// any did. "Not found" is neither: some addons say that for every title they
+// don't know, others because they give no subtitles at all.
+func (im *Importer) ask(ctx context.Context, mf *store.MediaFile) (out []candidate, silent []string, answered bool, err error) {
 	sups, err := im.o.Suppliers.Enabled(ctx, stremio.ResSubtitles)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	q := stremio.SubtitleQuery{VideoHash: mf.OSHash, VideoSize: mf.Size, Filename: filepath.Base(mf.Path)}
 	for _, sp := range sups {
@@ -491,17 +496,21 @@ func (im *Importer) ask(ctx context.Context, mf *store.MediaFile) (out []candida
 		subs, err := im.o.Client.Subtitles(cctx, sp.Base(), mf.TitleType, mf.TitleID, q)
 		cancel()
 		if err != nil {
-			im.o.Log.Warn("subtitle supplier", "supplier", sp.Name, "err", err)
-			silent = append(silent, sp.Name)
+			var he *stremio.HTTPError
+			if !errors.As(err, &he) || he.Status != http.StatusNotFound {
+				im.o.Log.Warn("subtitle supplier", "supplier", sp.Name, "err", err)
+				silent = append(silent, sp.Name)
+			}
 			continue
 		}
+		answered = true
 		for _, s := range subs {
 			if l := lang.Normalize(s.Lang); l != "" && s.URL != "" {
 				out = append(out, candidate{Supplier: sp.Name, Sub: s, Lang: l})
 			}
 		}
 	}
-	return out, silent, nil
+	return out, silent, answered, nil
 }
 
 func hasLang(list []string, w string) bool {
