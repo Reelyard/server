@@ -9,7 +9,12 @@ addr=127.0.0.1:${SMOKE_PORT:-18787}
 dir=$(mktemp -d)
 pid=
 cleanup() {
-	[ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
+	# How the server ends when stopped isn't checked: under load it can be
+	# before it handles signals, and "terminated" would fail the whole test.
+	if [ -n "$pid" ]; then
+		kill "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	fi
 	rm -rf "$dir"
 }
 trap cleanup EXIT INT TERM
