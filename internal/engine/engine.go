@@ -459,18 +459,12 @@ func (e *Engine) onInfo(j *job) {
 			return
 		}
 		j.file = files[j.d.FileIdx]
-		if j.d.State != store.StateSeeding {
-			j.file.Download()
-		}
 		if j.d.FilePath == "" || j.d.Size == 0 {
 			j.d.FilePath = filepath.Join(j.d.InfoHash, filepath.FromSlash(j.file.Path()))
 			j.d.Size = j.file.Length()
 			j.dirty = true
 		}
 	} else {
-		if j.d.State != store.StateSeeding {
-			t.DownloadAll()
-		}
 		if j.d.FilePath == "" || j.d.Size == 0 {
 			j.d.FilePath = filepath.Join(j.d.InfoHash, info.BestName())
 			j.d.Size = t.Length()
@@ -499,8 +493,12 @@ func (e *Engine) onInfo(j *job) {
 			}
 			return
 		}
-	}
-	if j.d.State != store.StateSeeding {
+		// Only now: a small download could be done before the check.
+		if j.file != nil {
+			j.file.Download()
+		} else {
+			t.DownloadAll()
+		}
 		e.setState(j, store.StateDownloading, "")
 	}
 }

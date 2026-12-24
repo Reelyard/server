@@ -95,6 +95,14 @@ func TestDownloadWaitsForReservedSpace(t *testing.T) {
 	e, disk := newDiskEngine(t, 600<<10)
 	e.SetSettings(ctx, Settings{MaxActive: 3, MinFreeGB: 0})
 	putJob(e, 9001, store.StateDownloading, 500<<10, 100<<10) // 400 KiB to go
+	// Slow to answer: nothing may arrive before it's known whether it fits.
+	e.mu.Lock()
+	free := e.opts.FreeSpace
+	e.opts.FreeSpace = func(dir string) (uint64, error) {
+		time.Sleep(100 * time.Millisecond)
+		return free(dir)
+	}
+	e.mu.Unlock()
 
 	s, err := e.Add(ctx, AddRequest{InfoHash: ih, Name: "Movie", Peers: []string{peer}})
 	if err != nil {
@@ -105,6 +113,9 @@ func TestDownloadWaitsForReservedSpace(t *testing.T) {
 	})
 	if !strings.Contains(got.Error, "running downloads still need") {
 		t.Fatalf("note = %q", got.Error)
+	}
+	if got.DoneBytes != 0 {
+		t.Fatalf("downloaded %d bytes without room", got.DoneBytes)
 	}
 	// Still waiting a while later, without failing.
 	time.Sleep(300 * time.Millisecond)
