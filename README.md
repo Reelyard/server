@@ -239,6 +239,13 @@ Restarting Reelyard stops them too: open the page and start them again for what'
 quality profile says which languages it wants; for the others, subtitles follow **Settings →
 Library** and you choose the audio language on the page.
 
+Suppliers don't always number episodes the same way, so a subtitle can turn out to be another
+episode's. When a video has text subtitles inside, Reelyard compares when people talk in them with
+a new subtitle, and skips one that's clearly another video's. **Compare subtitles with the videos**
+does this for the ones already saved: it lists what's wrong, and after your OK moves them to the
+right episode, fixes their timing, or removes those no video needs. Subtitles you uploaded or moved
+in time yourself stay as they are. The first time, each video is read completely.
+
 For videos without your language, **Look for releases** asks your suppliers for others that have
 it. Tick the ones you want and Reelyard downloads them. The old file stays until the new one is
 complete, its audio really is in your language, and nobody is watching; then the new one takes its

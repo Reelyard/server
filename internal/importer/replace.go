@@ -228,16 +228,14 @@ func (im *Importer) renewSubtitles(ctx context.Context, id int64) {
 	}
 	if slices.ContainsFunc(mf.Subtitles, func(s store.SubtitleFile) bool { return s.Source != SourceUpload }) {
 		cands, _, _, _ := im.ask(ctx, mf)
+		compare := im.comparer(ctx, mf)
 		for _, s := range mf.Subtitles {
 			if s.Source == SourceUpload {
 				continue
 			}
 			tries := slices.DeleteFunc(pick(s.Lang, cands), func(c candidate) bool { return c.Lang != s.Lang })
-			for _, c := range tries[:min(3, len(tries))] {
-				if srt, err := fetchSubtitle(ctx, im.o.HTTP, c.Sub.URL); err == nil {
-					_ = SaveSubtitle(ctx, im.o.Store, im.o.LibraryDir, mf, c.Lang, srt, c.Supplier, c.Sub.ID)
-					break
-				}
+			if c, srt, _, _ := im.choose(ctx, tries, compare); srt != nil {
+				_ = SaveSubtitle(ctx, im.o.Store, im.o.LibraryDir, mf, c.Lang, srt, c.Supplier, c.Sub.ID)
 			}
 		}
 	}

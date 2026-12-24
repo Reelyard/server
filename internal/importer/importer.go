@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -69,6 +70,8 @@ type Importer struct {
 	mu      sync.Mutex
 	pending map[int64]bool
 	offered map[int64][]candidate // the last subtitle search per file
+	// reference reads a subtitle from inside a video; see SetReference.
+	reference func(context.Context, *store.MediaFile) ([]byte, error)
 }
 
 // New returns an importer; call Run to start it.
@@ -432,6 +435,7 @@ func (im *Importer) subtitles(ctx context.Context, mediaID int64, activity func(
 		return results, err
 	}
 	saved := []string{}
+	compare := im.comparer(ctx, mf)
 	for _, w := range missing {
 		r := SubtitleResult{Lang: w, Status: "none"}
 		if len(silent) > 0 { // they may well have it
@@ -440,23 +444,19 @@ func (im *Importer) subtitles(ctx context.Context, mediaID int64, activity func(
 				r.Status = "failed"
 			}
 		}
-		tries := pick(w, cands)
-		for i, c := range tries {
-			if i >= 3 {
-				break
+		c, srt, misfits, err := im.choose(ctx, pick(w, cands), compare)
+		if srt != nil {
+			misfits = 0
+			if err = SaveSubtitle(ctx, im.o.Store, im.o.LibraryDir, mf, c.Lang, srt, c.Supplier, c.Sub.ID); err == nil {
+				r = SubtitleResult{Lang: w, Status: "saved", Path: SubtitlePath(mf.Path, c.Lang), Source: c.Supplier}
+				saved = append(saved, lang.Name(c.Lang))
 			}
-			srt, err := fetchSubtitle(ctx, im.o.HTTP, c.Sub.URL)
-			if err != nil {
-				r.Status, r.Error = "failed", err.Error()
-				continue
-			}
-			if err := SaveSubtitle(ctx, im.o.Store, im.o.LibraryDir, mf, c.Lang, srt, c.Supplier, c.Sub.ID); err != nil {
-				r.Status, r.Error = "failed", err.Error()
-				break
-			}
-			r = SubtitleResult{Lang: w, Status: "saved", Path: SubtitlePath(mf.Path, c.Lang), Source: c.Supplier}
-			saved = append(saved, lang.Name(c.Lang))
-			break
+		}
+		switch {
+		case misfits > 0:
+			r.Error = "the ones offered belong to another video"
+		case err != nil:
+			r.Status, r.Error = "failed", err.Error()
 		}
 		results = append(results, r)
 	}
@@ -546,7 +546,8 @@ func (im *Importer) hasOtherSub(mf *store.MediaFile, w string) bool {
 	for _, e := range entries {
 		rest, ok := strings.CutPrefix(e.Name(), stem) // en.srt, en.sdh.srt
 		parts := strings.Split(strings.ToLower(rest), ".")
-		if !ok || len(parts) < 2 || !slices.Contains(subtitleExts, parts[len(parts)-1]) || slices.Contains(parts, "forced") {
+		if !ok || len(parts) < 2 || !slices.Contains(subtitleExts, parts[len(parts)-1]) || slices.Contains(parts, "forced") ||
+			slices.ContainsFunc(mf.Subtitles, func(s store.SubtitleFile) bool { return path.Base(s.Path) == e.Name() }) {
 			continue
 		}
 		if l := lang.Normalize(parts[0]); l != "" {
