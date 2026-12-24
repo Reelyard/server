@@ -41,6 +41,8 @@ func TestAudioPlan(t *testing.T) {
 		{"regional variant matches", []AudioTrack{def(en), ptBR}, []string{"pt"}, 1, true},
 		{"untagged never matches", []AudioTrack{def(en), und}, []string{"pt"}, -1, false},
 		{"several of the language: the default one", []AudioTrack{AudioTrack{Lang: "fr"}, pt, def(pt)}, []string{"pt"}, 2, true},
+		{"a commentary isn't the film's sound", []AudioTrack{def(AudioTrack{Lang: "fr"}), {Lang: "pt", Title: "Director's Commentary"}, pt}, []string{"pt"}, 2, true},
+		{"only a commentary in the language", []AudioTrack{def(en), {Lang: "pt", Title: "Comentários"}}, []string{"pt"}, -1, false},
 		{"several of the language: else the first", []AudioTrack{def(en), pt, pt}, []string{"pt"}, 1, true},
 	}
 	for _, c := range cases {

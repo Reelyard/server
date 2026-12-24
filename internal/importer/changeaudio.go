@@ -77,6 +77,12 @@ func fileVersion(fi os.FileInfo) string {
 	return strconv.FormatInt(fi.Size(), 36) + "-" + strconv.FormatInt(fi.ModTime().UnixNano(), 36)
 }
 
+// Current says whether the file is still the one that was read.
+func (a *AudioInfo) Current(file string) bool {
+	fi, err := os.Stat(file)
+	return err == nil && fileVersion(fi) == a.Version
+}
+
 // ReadAudio looks at a library file's audio tracks.
 func ReadAudio(ctx context.Context, file string) (*AudioInfo, error) {
 	fi, err := os.Stat(file)
@@ -124,6 +130,29 @@ func (a *AudioInfo) Check(keep []int) error {
 		return ErrAudioChoice
 	}
 	return nil
+}
+
+// First is the order of tracks, for ChangeAudio, that makes the best of the
+// preferred languages play first; nil when it does already, or there is none.
+func (a *AudioInfo) First(prefs []string) []int {
+	pick, want := audioPlan(a.Tracks, prefs)
+	if !want {
+		return nil
+	}
+	return firstOf(a.Tracks, pick)
+}
+
+// Has says whether the video has a language's audio. It isn't sure when it
+// hasn't, but some track doesn't say its language.
+func (a *AudioInfo) Has(l string) (has, sure bool) {
+	sure = true
+	for _, t := range a.Tracks {
+		if t.inLanguage(l) {
+			return true, true
+		}
+		sure = sure && t.Lang != ""
+	}
+	return false, sure
 }
 
 // ErrFileChanged means a library file isn't the one the change was meant for.

@@ -231,6 +231,14 @@ re-encoding, checks it, and only then puts it in place of the old one, once nobo
 That needs `ffmpeg` and room for a second copy. A download that's still kept for sharing isn't
 changed. Removed tracks can't be put back. Works with MKV, WebM, MP4, M4V and MOV files.
 
+**Library check** does this for the whole library. It lists the videos without subtitles in your
+languages, the ones that have your audio language but start in another, and the ones that don't
+have it at all. One button finds all the missing subtitles, another puts your audio language
+first everywhere; both work through the files one by one in the background, and can be stopped.
+Restarting Reelyard stops them too: open the page and start them again for what's left. Each title's
+quality profile says which languages it wants; for the others, subtitles follow **Settings →
+Library** and you choose the audio language on the page.
+
 ## Forgot the password?
 
 ```sh

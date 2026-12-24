@@ -67,6 +67,7 @@ type Server struct {
 	alts      *altCache
 	extracts  extracts
 	audioJobs audioJobs
+	check     libraryCheck
 	id        string
 }
 
@@ -147,6 +148,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesMedia(mux)
 	s.routesDownloads(mux)
 	s.routesLibrary(mux)
+	s.routesCheck(mux)
 	s.routesTracking(mux)
 	s.routesPlayback(mux)
 	s.routesOnboarding(mux)
