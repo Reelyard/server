@@ -32,6 +32,7 @@ export function ProgressBar({ d }: { d: Download }) {
 }
 
 function titleLink(d: Download) {
+  if (d.titleType === "music") return "/music";
   if (!d.titleType || !d.titleId) return null;
   const [imdb] = d.titleId.split(":");
   const ep = d.titleType === "series" ? `?ep=${encodeURIComponent(d.titleId)}&s=${d.titleId.split(":")[1] ?? ""}` : "";
@@ -139,6 +140,8 @@ function ImportStatus({ d }: { d: Download }) {
   );
   switch (d.importState) {
     case "imported":
+      // Songs whose names aren't clear wait on the Music page.
+      if (d.titleType === "music") return <Link to="/music" className="text-ok underline">Sent to your music library</Link>;
       return <span className="text-ok">In your library</span>;
     case "importing":
       return <span>Moving to your library…</span>;
@@ -212,7 +215,7 @@ export default function Downloads() {
       {!downloads && !error && <p className="text-muted">Loading…</p>}
       {downloads && downloads.length === 0 && (
         <div className="card border-dashed p-6 text-muted">
-          Nothing here yet. Open a title from <Link to="/search" className="text-deep underline">Search</Link> and press Download on one of its streams.
+          Nothing here yet. Open a title from <Link to="/search" className="text-deep underline">Search</Link> and press Download on one of its streams, or add a torrent on the <Link to="/music" className="text-deep underline">Music</Link> page.
         </div>
       )}
       {downloads && downloads.length > 0 && (

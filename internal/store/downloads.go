@@ -20,6 +20,10 @@ const (
 	StateDone        = "done"        // finished sharing; torrent stopped (data may be deleted)
 )
 
+// TitleMusic is the title type of downloads for the music library. They have
+// no title id: the songs' tags say what they are.
+const TitleMusic = "music"
+
 // Download is a torrent (or one file of it) Reelyard is fetching.
 type Download struct {
 	ID          int64      `json:"id"`

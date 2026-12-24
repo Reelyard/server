@@ -2,11 +2,13 @@ package api
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/reelyard/server/internal/engine"
 	"github.com/reelyard/server/internal/music"
 	"github.com/reelyard/server/internal/store"
 )
@@ -20,6 +22,10 @@ func (s *Server) routesMusic(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/music/import", s.authed(s.musicImport))
 	mux.Handle("PUT /api/v1/music/uploads/{batch}", s.authed(s.musicUpload))
 	mux.Handle("POST /api/v1/music/uploads/{batch}", s.authed(s.musicUploadDone))
+	mux.Handle("POST /api/v1/music/torrents", s.authed(s.musicTorrent))
+	mux.Handle("GET /api/v1/music/archive", s.authed(s.musicArchiveSearch))
+	mux.Handle("POST /api/v1/music/archive", s.authed(s.musicArchiveGet))
+	mux.Handle("DELETE /api/v1/music/archive/{item}", s.authed(s.musicArchiveCancel))
 	mux.Handle("PUT /api/v1/settings/music", s.authed(s.putMusicSettings))
 }
 
@@ -102,6 +108,11 @@ func (s *Server) musicErr(w http.ResponseWriter, what string, err error) {
 	switch {
 	case errors.Is(err, music.ErrBadUpload):
 		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+	case errors.Is(err, music.ErrNotOffered), errors.Is(err, music.ErrNoTools):
+		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+	case errors.Is(err, music.ErrArchive):
+		s.Log.Info(what, "err", err)
+		writeError(w, http.StatusBadGateway, capitalize(music.ErrArchive.Error())+".")
 	case errors.Is(err, music.ErrNoFolder):
 		writeError(w, http.StatusNotFound, capitalize(err.Error())+".")
 	case errors.Is(err, music.ErrNoRoom):
@@ -154,6 +165,86 @@ func (s *Server) musicUploadDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// musicTorrent downloads a torrent for the music library: a .torrent file as
+// the body, or JSON with a magnet link.
+func (s *Server) musicTorrent(w http.ResponseWriter, r *http.Request) {
+	if !s.Music.Status(r.Context()).Tools {
+		s.musicErr(w, "add torrent", music.ErrNoTools)
+		return
+	}
+	var req engine.AddRequest
+	var err error
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		var body struct {
+			Magnet string `json:"magnet"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		req, err = engine.ParseMagnet(body.Magnet)
+	} else {
+		b, rerr := io.ReadAll(http.MaxBytesReader(w, r.Body, 10<<20))
+		if rerr != nil {
+			writeError(w, http.StatusBadRequest, "That file is too big to be a .torrent file.")
+			return
+		}
+		var files []string
+		req, files, err = engine.ParseTorrent(b)
+		if err == nil && !music.HasMusic(files) {
+			writeError(w, http.StatusBadRequest, "There is no music in that torrent.")
+			return
+		}
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+		return
+	}
+	req.TitleType = store.TitleMusic
+	st, err := s.Engine.Add(r.Context(), req)
+	if err != nil {
+		if errors.Is(err, engine.ErrDuplicate) {
+			writeError(w, http.StatusConflict, "This torrent is already in your downloads.")
+			return
+		}
+		s.downloadErr(w, "add torrent", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"download": st})
+}
+
+func (s *Server) musicArchiveSearch(w http.ResponseWriter, r *http.Request) {
+	albums, total, err := s.Music.SearchArchive(r.Context(), r.URL.Query().Get("q"))
+	if err != nil {
+		if r.Context().Err() == nil {
+			s.musicErr(w, "search the Internet Archive", err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"albums": albums, "total": total})
+}
+
+func (s *Server) musicArchiveGet(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID     string `json:"id"`
+		Format string `json:"format"`
+		Artist string `json:"artist"` // to show until the Archive says
+		Title  string `json:"title"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := s.Music.FetchArchive(r.Context(), music.Fetch{ID: body.ID, Format: body.Format, Artist: body.Artist, Title: body.Title}); err != nil {
+		s.musicErr(w, "download from the Internet Archive", err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) musicArchiveCancel(w http.ResponseWriter, r *http.Request) {
+	s.Music.CancelFetch(r.Context(), r.PathValue("item"))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) putMusicSettings(w http.ResponseWriter, r *http.Request) {

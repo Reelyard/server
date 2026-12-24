@@ -97,11 +97,18 @@ func (a *App) Start(ctx context.Context) error {
 	eng.SetLimitsFor(trk.Limits)
 	media := mediaserver.New(ctx, mediaserver.Options{Store: st, Log: a.Log})
 	readers := &importer.Readers{}
+	mus := music.New(music.Options{
+		Store: st, Bus: bus, Log: a.Log, LibraryDir: a.Config.LibraryDir, ImportDir: a.Config.MusicImport(),
+		// MusicBrainz asks apps to say where their makers can be reached.
+		UserAgent:  "Reelyard/" + version.Version + " ( https://github.com/reelyard/server )",
+		OnImported: media.Kick,
+	})
 	imp := importer.New(importer.Options{
 		Store: st, Downloads: eng, Meta: meta, Suppliers: sup, Client: client, Bus: bus, Log: a.Log,
 		LibraryDir: a.Config.LibraryDir, DownloadDir: a.Config.DownloadDir,
 		SubtitleLangsFor: trk.SubtitleLangs, CheckAudio: trk.CheckAudio, AudioLangsFor: trk.AudioLangs, AfterImport: trk.Kick,
 		OnImported: media.Kick, Readers: readers,
+		Music: mus.AddDownload,
 	})
 	a.dlna = dlna.New(ctx, dlna.Options{
 		Reading: readers.Start,
@@ -109,12 +116,6 @@ func (a *App) Start(ctx context.Context) error {
 		SubtitleLangs: func() []string { return importer.LoadSettings(context.Background(), st).SubtitleLangs },
 	})
 	eng.OnComplete(imp.Enqueue)
-	mus := music.New(music.Options{
-		Store: st, Bus: bus, Log: a.Log, LibraryDir: a.Config.LibraryDir, ImportDir: a.Config.MusicImport(),
-		// MusicBrainz asks apps to say where their makers can be reached.
-		UserAgent:  "Reelyard/" + version.Version + " ( https://github.com/reelyard/server )",
-		OnImported: media.Kick,
-	})
 	upd := update.New(update.Options{Store: st, Log: a.Log, Current: version.Version, Restart: a.Restart})
 	srv := &api.Server{
 		Store: st, Auth: auth.New(st), Config: a.Config, UI: a.UI, Log: a.Log,

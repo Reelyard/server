@@ -119,6 +119,12 @@ import folder: `music-import` in your download folder, or `music_import_dir` in 
   within an hour, or at once with **Scan again**.
 - Missing covers and years come from MusicBrainz and the Cover Art Archive; turn that off in
   **Settings → Library**.
+- **Torrents:** paste a magnet link or drop a `.torrent` file on the page. The torrent downloads like
+  any other (same VPN, limits and disk checks) and keeps sharing by the rules in
+  **Settings → Downloads**; its songs are filed in the library when it finishes.
+- **Internet Archive:** search it on the page and download as FLAC or MP3. Reelyard only offers the
+  Live Music Archive, netlabels, and 78 rpm records old enough to be in the public domain in the US.
+  These come straight from archive.org, not through torrents, so `bind_interface` doesn't apply.
 - TVs find it in the **Music** folder of the DLNA server. Reading songs needs `ffmpeg` and `ffprobe`.
 
 ## Jellyfin, Emby and Plex
