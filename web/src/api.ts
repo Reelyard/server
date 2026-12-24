@@ -197,11 +197,17 @@ export type CheckRow = {
   noAudio?: string;
   unsure?: boolean;
   shared?: boolean;
+  resolution?: string;
+  release?: { name: string; size?: number; pack?: boolean; seeders: number; resolution?: string; lower?: boolean };
+  releaseNote?: string; // why none was found
+  replace?: { state: "queued" | "paused" | "downloading" | "waiting" | "importing" | "failed"; name: string; lang: string; percent?: number; error?: string };
   problem?: string;
   job?: AudioJob;
 };
 export type SubtitleRun = { running: boolean; done: number; total: number; saved: number; none: number; failed: number; title?: string; error?: string; stopped?: boolean };
+export type ReleaseRun = { running: boolean; done: number; total: number; title?: string; error?: string; stopped?: boolean };
 export type LibraryCheck = {
+  releases: ReleaseRun;
   scan: { running: boolean; done: number; total: number };
   files: number;
   rows: CheckRow[];
@@ -480,8 +486,9 @@ export const api = {
   stopAudio: (id: number) => request<FileAudio>("DELETE", `/files/${id}/audio`),
   // The library check; audio is the language for titles that have none set.
   check: (method: "GET" | "POST", audio: string) => request<LibraryCheck>(method, `/library/check?audio=${encodeURIComponent(audio)}`),
-  fixMany: (what: "subtitles" | "audio", ids: number[], audio: string) => request<LibraryCheck>("POST", `/library/check/${what}?audio=${encodeURIComponent(audio)}`, { ids }),
-  stopMany: (what: "subtitles" | "audio", audio: string) => request<LibraryCheck>("DELETE", `/library/check/${what}?audio=${encodeURIComponent(audio)}`),
+  fixMany: (what: "subtitles" | "audio" | "releases" | "replace", ids: number[], audio: string) => request<LibraryCheck>("POST", `/library/check/${what}?audio=${encodeURIComponent(audio)}`, { ids }),
+  stopMany: (what: "subtitles" | "audio" | "releases", audio: string) => request<LibraryCheck>("DELETE", `/library/check/${what}?audio=${encodeURIComponent(audio)}`),
+  cancelReplacement: (id: number, audio: string) => request<LibraryCheck>("DELETE", `/files/${id}/replacement?audio=${encodeURIComponent(audio)}`),
   activity: (limit = 200) => request<{ activity: Activity[] }>("GET", `/activity?limit=${limit}`).then((r) => r.activity),
   librarySettings: () => request<{ settings: LibrarySettings; libraryDir: string }>("GET", "/settings/library"),
   saveLibrarySettings: (s: Partial<LibrarySettings>) => request<{ settings: LibrarySettings; libraryDir: string }>("PUT", "/settings/library", s),

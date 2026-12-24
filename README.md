@@ -239,6 +239,12 @@ Restarting Reelyard stops them too: open the page and start them again for what'
 quality profile says which languages it wants; for the others, subtitles follow **Settings →
 Library** and you choose the audio language on the page.
 
+For videos without your language, **Look for releases** asks your suppliers for others that have
+it. Tick the ones you want and Reelyard downloads them. The old file stays until the new one is
+complete, its audio really is in your language, and nobody is watching; then the new one takes its
+place, with your watch progress. A release that turns out wrong is blocked, and nothing changes.
+Subtitles from suppliers are fetched again to fit; ones you uploaded are kept, so check their timing.
+
 ## Forgot the password?
 
 ```sh

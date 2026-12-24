@@ -57,6 +57,8 @@ type Options struct {
 	AfterImport func()
 	// OnImported runs after a successful import (e.g. to refresh Jellyfin).
 	OnImported func()
+	// Readers knows which library files are being watched; may be nil.
+	Readers *Readers
 }
 
 // Importer runs imports one at a time from a queue.
@@ -88,6 +90,17 @@ func (im *Importer) Run(ctx context.Context) {
 			im.Enqueue(id)
 		}
 	}
+	// Replacements too, also when sharing was stopped meanwhile.
+	if reps, err := im.o.Store.ListReplacements(ctx); err == nil {
+		for _, r := range reps {
+			if r.DownloadID == nil || r.State == store.ReplaceFailed {
+				continue
+			}
+			if d, err := im.o.Downloads.Get(*r.DownloadID); err == nil && finished(d) {
+				im.Enqueue(d.ID)
+			}
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -96,7 +109,9 @@ func (im *Importer) Run(ctx context.Context) {
 			im.mu.Lock()
 			delete(im.pending, id)
 			im.mu.Unlock()
-			if err := im.Import(ctx, id); err != nil && ctx.Err() == nil {
+			if err := im.Import(ctx, id); errors.Is(err, errLater) {
+				continue
+			} else if err != nil && ctx.Err() == nil {
 				im.o.Log.Warn("import failed", "download", id, "err", err)
 			} else if err == nil && im.o.OnImported != nil {
 				im.o.OnImported()
@@ -135,6 +150,10 @@ var videoExts = map[string]bool{
 	".ts": true, ".m2ts": true, ".webm": true, ".mpg": true, ".mpeg": true,
 }
 
+func finished(d *engine.Status) bool {
+	return (d.State == store.StateSeeding || d.State == store.StatePaused) && (d.Size <= 0 || d.DoneBytes >= d.Size)
+}
+
 // Import places one finished download in the library and fetches its
 // subtitles.
 func (im *Importer) Import(ctx context.Context, id int64) (err error) {
@@ -142,11 +161,13 @@ func (im *Importer) Import(ctx context.Context, id int64) (err error) {
 	if err != nil {
 		return err
 	}
-	if d.State != store.StateSeeding && d.State != store.StatePaused {
+	if !finished(d) {
 		return fmt.Errorf("download %d isn't finished (%s)", id, d.State)
 	}
-	if d.Size > 0 && d.DoneBytes < d.Size {
-		return fmt.Errorf("download %d isn't finished", id)
+	if rep, err := im.o.Store.ReplacementByDownload(ctx, id); err == nil {
+		return im.replace(ctx, d, rep)
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
 	}
 	if d.TitleType == "" || d.TitleID == "" {
 		return im.o.Downloads.SetImport(ctx, id, store.ImportSkipped, "Not linked to a movie or episode, so it stays in the download folder.")
@@ -501,6 +522,9 @@ func hasSubFile(mf *store.MediaFile, w string) bool {
 	return false
 }
 
+// subtitleExts are the subtitle files players look for next to a video.
+var subtitleExts = []string{"srt", "vtt", "ass", "ssa"}
+
 // hasOtherSub says whether someone else, a person or another program, put a
 // subtitle in a language next to the video: it must not be written over.
 func (im *Importer) hasOtherSub(mf *store.MediaFile, w string) bool {
@@ -513,7 +537,7 @@ func (im *Importer) hasOtherSub(mf *store.MediaFile, w string) bool {
 	for _, e := range entries {
 		rest, ok := strings.CutPrefix(e.Name(), stem) // en.srt, en.sdh.srt
 		parts := strings.Split(strings.ToLower(rest), ".")
-		if !ok || len(parts) < 2 || !slices.Contains([]string{"srt", "vtt", "ass", "ssa"}, parts[len(parts)-1]) || slices.Contains(parts, "forced") {
+		if !ok || len(parts) < 2 || !slices.Contains(subtitleExts, parts[len(parts)-1]) || slices.Contains(parts, "forced") {
 			continue
 		}
 		if l := lang.Normalize(parts[0]); l != "" {

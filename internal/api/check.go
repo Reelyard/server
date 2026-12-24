@@ -34,8 +34,14 @@ type libraryCheck struct {
 	mu          sync.Mutex
 	scanning    bool
 	done, total int
-	seen        map[int64]*importer.AudioInfo // nil when the file is gone
+	seen        map[int64]seenFile
 	subs        subtitleRun
+	releases    releaseRun
+}
+
+type seenFile struct {
+	info     *importer.AudioInfo // nil when the file is gone
+	imported time.Time           // another time means it was replaced since
 }
 
 // subtitleRun is the current or last search for many files' subtitles.
@@ -83,7 +89,7 @@ func (c *libraryCheck) look(ctx context.Context, s *Server, id int64) {
 		return
 	}
 	c.mu.Lock()
-	old := c.seen[id]
+	old := c.seen[id].info
 	c.mu.Unlock()
 	info, err := old, error(nil)
 	if old == nil || old.Problem != "" || !old.Current(s.libraryPath(mf)) {
@@ -103,9 +109,9 @@ func (c *libraryCheck) look(ctx context.Context, s *Server, id int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.seen == nil {
-		c.seen = map[int64]*importer.AudioInfo{}
+		c.seen = map[int64]seenFile{}
 	}
-	c.seen[id] = info
+	c.seen[id] = seenFile{info, mf.ImportedAt}
 }
 
 // startCheck looks at every file, in the background.
@@ -175,9 +181,15 @@ type checkRow struct {
 	NoAudio string `json:"noAudio,omitempty"`
 	Unsure  bool   `json:"unsure,omitempty"`
 	// Shared: its download is kept for sharing, so a new copy takes extra room.
-	Shared  bool           `json:"shared,omitempty"`
-	Problem string         `json:"problem,omitempty"`
-	Job     map[string]any `json:"job,omitempty"`
+	Shared     bool   `json:"shared,omitempty"`
+	Resolution string `json:"resolution,omitempty"`
+	// Release is what could replace a file without the language, or
+	// ReleaseNote why nothing can, once that was looked for.
+	Release     *releaseView   `json:"release,omitempty"`
+	ReleaseNote string         `json:"releaseNote,omitempty"`
+	Replace     map[string]any `json:"replace,omitempty"`
+	Problem     string         `json:"problem,omitempty"`
+	Job         map[string]any `json:"job,omitempty"`
 }
 
 // audioPrefs are the audio languages for a title, preferred first; other is
@@ -215,13 +227,31 @@ func (s *Server) writeCheck(w http.ResponseWriter, r *http.Request, status int) 
 		jobs[id] = j.view()
 	}
 	s.audioJobs.mu.Unlock()
+	reps, err := s.replacements(ctx, downloads)
+	if err != nil {
+		s.internal(w, "list replacements", err)
+		return
+	}
 	c := &s.check
+	for _, mf := range files {
+		c.mu.Lock()
+		f, looked := c.seen[mf.ID]
+		c.mu.Unlock()
+		if looked && !f.imported.Equal(mf.ImportedAt) {
+			c.look(ctx, s, mf.ID)
+		}
+	}
 	c.mu.Lock()
 	scan := map[string]any{"running": c.scanning, "done": c.done, "total": c.total}
 	subs := c.subs
-	seen := make(map[int64]*importer.AudioInfo, len(c.seen))
-	for id, info := range c.seen {
-		seen[id] = info
+	seen := make(map[int64]seenFile, len(c.seen))
+	for id, f := range c.seen {
+		seen[id] = f
+	}
+	releases := c.releases
+	found := make(map[int64]foundRelease, len(releases.found))
+	for id, f := range releases.found {
+		found[id] = f
 	}
 	last := make(map[int64]string, len(subs.last))
 	for id, v := range subs.last {
@@ -231,11 +261,12 @@ func (s *Server) writeCheck(w http.ResponseWriter, r *http.Request, status int) 
 
 	rows, noLang := []checkRow{}, 0
 	for _, mf := range files {
-		info, looked := seen[mf.ID]
+		f, looked := seen[mf.ID]
 		if !looked {
 			continue
 		}
-		row := checkRow{ID: mf.ID, TitleType: mf.TitleType, TitleID: mf.TitleID, TitleName: mf.TitleName, Path: mf.Path, Size: mf.Size,
+		info := f.info
+		row := checkRow{ID: mf.ID, TitleType: mf.TitleType, TitleID: mf.TitleID, TitleName: mf.TitleName, Path: mf.Path, Size: mf.Size, Resolution: mf.Resolution, Replace: reps[mf.ID],
 			Subtitles: []string{}, Audio: []string{}, Job: jobs[mf.ID]}
 		if info == nil {
 			row.Problem = "This file is missing from the library folder."
@@ -262,17 +293,20 @@ func (s *Server) writeCheck(w http.ResponseWriter, r *http.Request, status int) 
 			}
 			if has, sure := info.Has(prefs[0]); !has {
 				row.NoAudio, row.Unsure = prefs[0], !sure
+				if f, ok := found[mf.ID]; ok && f.lang == prefs[0] && row.Replace == nil {
+					row.Release, row.ReleaseNote = f.view(mf), f.note
+				}
 			}
 		}
 		if len(info.Tracks) == 0 || row.PlayFirst != "" {
 			row.Problem = info.Problem
 		}
-		if len(row.Subtitles) > 0 || row.PlayFirst != "" || row.NoAudio != "" || row.Problem != "" || row.Job != nil {
+		if len(row.Subtitles) > 0 || row.PlayFirst != "" || row.NoAudio != "" || row.Problem != "" || row.Job != nil || row.Replace != nil {
 			rows = append(rows, row)
 		}
 	}
 	writeJSON(w, status, map[string]any{
-		"scan": scan, "files": len(files), "rows": rows, "subtitles": subs,
+		"scan": scan, "files": len(files), "rows": rows, "subtitles": subs, "releases": releases,
 		"canSearch": s.Importer.HasSubtitleSupplier(ctx), "noAudioLang": noLang,
 	})
 }

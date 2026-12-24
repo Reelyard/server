@@ -149,6 +149,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesDownloads(mux)
 	s.routesLibrary(mux)
 	s.routesCheck(mux)
+	s.routesReplace(mux)
 	s.routesTracking(mux)
 	s.routesPlayback(mux)
 	s.routesOnboarding(mux)

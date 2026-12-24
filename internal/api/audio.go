@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -177,6 +178,11 @@ func (s *Server) runAudio(ctx context.Context, j *audioJob, mf *store.MediaFile,
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		release, ok := s.Readers.Claim(mf.Path)
+		if !ok {
+			return errors.New("it is being replaced by another release")
+		}
+		defer release()
 		set("copying")
 		var err error
 		if info, keep, err = plan(ctx); err != nil || len(keep) == 0 {

@@ -113,6 +113,7 @@ func (t *Tracker) Pass(ctx context.Context) {
 		}
 	}
 	t.follow(ctx)
+	t.followReplacements(ctx)
 	t.fillSeeders(ctx)
 	items, err := t.o.Store.DueItems(ctx, t.o.PerTick)
 	if err != nil {
@@ -487,6 +488,55 @@ func (t *Tracker) follow(ctx context.Context) {
 		case d.ImportState == store.ImportFailed:
 			_ = t.o.Store.UpdateItem(ctx, it.ID, store.ItemUpdate{Note: ptr("Downloaded, but not imported: " + d.ImportError)})
 		}
+	}
+}
+
+// followReplacements ends the ones whose release was no good: it is blocked,
+// so that looking again finds another. The library file stays as it is.
+func (t *Tracker) followReplacements(ctx context.Context) {
+	reps, err := t.o.Store.ListReplacements(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range reps {
+		if r.State == store.ReplaceFailed {
+			continue
+		}
+		mf, err := t.o.Store.GetMediaFile(ctx, r.MediaFileID)
+		if err != nil {
+			continue
+		}
+		why := ""
+		var d *engine.Status
+		if r.DownloadID != nil {
+			d, err = t.o.Downloads.Get(*r.DownloadID)
+		}
+		switch {
+		case r.DownloadID == nil || errors.Is(err, engine.ErrNotFound):
+			// It may have been done, or cancelled, since the list was read.
+			if now, err := t.o.Store.Replacement(ctx, r.MediaFileID); err != nil || now.InfoHash != r.InfoHash {
+				continue
+			}
+			d, why = nil, "the download was removed"
+		case err != nil:
+		case d.ImportState == store.ImportRejected:
+			why = d.ImportError
+		case d.State == store.StateFailed:
+			why = "the download failed: " + d.Error
+		case d.State == store.StatePaused && d.Error == engine.NoPeersMsg:
+			why = "nobody was sharing the release"
+		}
+		if why == "" {
+			continue
+		}
+		if err := t.o.Store.SetReplacement(ctx, r.MediaFileID, store.ReplaceFailed, why); err != nil {
+			continue
+		}
+		if d != nil {
+			_ = t.o.Store.Block(ctx, store.BlockedRelease{InfoHash: r.InfoHash, FileIdx: r.FileIdx, ItemID: mf.TitleID, Name: r.Name, Reason: why})
+			_ = t.o.Downloads.Remove(ctx, d.ID, true)
+		}
+		t.activity(ctx, "warn", mf.TitleID, fmt.Sprintf("Didn't replace %s with %s: %s. The old file stays", mf.TitleName, r.Name, why))
 	}
 }
 
