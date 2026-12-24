@@ -25,6 +25,26 @@ type Readers struct {
 	mu   sync.Mutex
 	open map[string]int
 	last map[string]time.Time
+	held map[string]bool
+}
+
+// Claim reserves a file for whoever wants to replace it, until done is
+// called; ok is false when someone else has. It has nothing to do with Busy.
+func (r *Readers) Claim(rel string) (done func(), ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.held[rel] {
+		return nil, false
+	}
+	if r.held == nil {
+		r.held = map[string]bool{}
+	}
+	r.held[rel] = true
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.held, rel)
+	}, true
 }
 
 // readersQuiet is how long after the last read a file counts as not watched.

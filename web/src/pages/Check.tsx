@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, type CheckRow, type Language, type LibraryCheck } from "../api";
+import Replace from "../components/Replace";
 import { bytes, episodeCode, langName } from "../format";
 
 const AUDIO_KEY = "reelyard:check-audio";
-const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const videos = (n: number) => count(n, "video");
-const named = (l: string) => (l ? langName(l) : "a track that doesn't name its language");
+export const named = (l: string) => (l ? langName(l) : "a track that doesn't name its language");
 const running = (r: CheckRow) => !!r.job && r.job.state !== "failed";
 
-type Group = { id: string; type: string; name: string; rows: CheckRow[] };
+export type Group = { id: string; type: string; name: string; rows: CheckRow[] };
 
 // groups puts a series' episodes together, in order.
-function groups(rows: CheckRow[]): Group[] {
+export function groups(rows: CheckRow[]): Group[] {
   const by = new Map<string, Group>();
   for (const r of rows) {
     const id = r.titleId.split(":")[0];
@@ -25,7 +26,7 @@ function groups(rows: CheckRow[]): Group[] {
   return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function fileName(r: CheckRow) {
+export function fileName(r: CheckRow) {
   const [, s, e] = r.titleId.split(":");
   return s && e ? episodeCode(Number(s), Number(e)) : r.path.split("/").pop();
 }
@@ -65,7 +66,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Bar({ done, total, label }: { done: number; total: number; label: string }) {
+export function Bar({ done, total, label }: { done: number; total: number; label: string }) {
   return <progress className="h-2 w-full accent-[var(--hb-deep)]" value={done} max={Math.max(1, total)} aria-label={label} />;
 }
 
@@ -100,7 +101,8 @@ export default function Check() {
 
   const rows = useMemo(() => now?.rows ?? [], [now]);
   const jobs = rows.filter(running);
-  const active = !!now && (now.scan.running || now.subtitles.running || jobs.length > 0);
+  const replacing = rows.some((r) => r.replace && r.replace.state !== "failed");
+  const active = !!now && (now.scan.running || now.subtitles.running || now.releases.running || jobs.length > 0 || replacing);
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -120,7 +122,7 @@ export default function Check() {
   const subs = rows.filter((r) => r.subtitles.length > 0);
   const order = rows.filter((r) => r.playFirst && (!r.problem || r.job));
   const todo = order.filter((r) => !running(r));
-  const lacking = rows.filter((r) => r.noAudio);
+  const lacking = rows.filter((r) => r.noAudio || r.replace);
   const problems = rows.filter((r) => r.problem && !r.job);
   const failed = order.filter((r) => r.job?.state === "failed");
   const search = now?.subtitles;
@@ -242,10 +244,7 @@ export default function Check() {
 
             <h3 className="mt-2 text-sm font-semibold">Doesn't have your language</h3>
             {lacking.length === 0 ? <p className="text-sm text-muted">None.</p> : (
-              <>
-                <p className="text-xs text-muted">{videos(lacking.length)}. Only another release can have it: open the title to look for one.</p>
-                <Titles rows={lacking} about={(r) => `${r.unsure ? "Maybe no" : "No"} ${langName(r.noAudio!)} · has ${r.audio.map(named).join(", ")}`} />
-              </>
+              <Replace rows={lacking} search={now.releases} busy={busy || now.scan.running} audio={audio} run={run} />
             )}
           </Section>
 

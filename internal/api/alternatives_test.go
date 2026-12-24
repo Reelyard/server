@@ -18,6 +18,7 @@ import (
 	"github.com/reelyard/server/internal/config"
 	"github.com/reelyard/server/internal/engine"
 	"github.com/reelyard/server/internal/events"
+	"github.com/reelyard/server/internal/importer"
 	"github.com/reelyard/server/internal/profile"
 	"github.com/reelyard/server/internal/search"
 	"github.com/reelyard/server/internal/store"
@@ -30,6 +31,7 @@ func hash(c string) string { return strings.Repeat(c, 40) }
 type altEnv struct {
 	*client
 	st       *store.Store
+	lib      string
 	searches *atomic.Int32
 	ids      map[string]string // name → download id
 }
@@ -57,6 +59,18 @@ func newAltServer(t *testing.T) altEnv {
 				s("1", "Movie.1968.1080p.WEB-DL.x264-FEW", 1),
 				s("2", "Movie.1968.720p.WEB-DL.x264-LOW", 20),
 			}, ",")+`]}`)
+		case "/stream/movie/tt0063351.json":
+			s := func(c, name string, seeders int) string {
+				return fmt.Sprintf(`{"name":"Fake","title":"%s\n👤 %d 💾 2 GB","infoHash":"%s","fileIdx":0}`, name, seeders, hash(c))
+			}
+			io.WriteString(w, `{"streams":[`+strings.Join([]string{
+				s("3", "Other.1970.1080p.WEB-DL.x264-ENG", 400),
+				s("4", "Other.1970.720p.WEB-DL.PORTUGUESE.x264-SMALL", 90),
+				s("5", "Other.1970.1080p.WEB-DL.PORTUGUESE.x264-RIGHT", 9),
+				s("6", "Other.1970.1080p.WEB-DL.PORTUGUESE.x264-DEAD", 0),
+			}, ",")+`]}`)
+		case "/stream/movie/tt0063352.json":
+			io.WriteString(w, `{"streams":[]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -100,7 +114,8 @@ func newAltServer(t *testing.T) altEnv {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults(false)
-	s := &Server{Store: st, Auth: auth.New(st), Config: &cfg, Log: log, Engine: eng, Bus: events.New(), Suppliers: sup,
+	cfg.LibraryDir = filepath.Join(dir, "library")
+	s := &Server{Importer: importer.New(importer.Options{Store: st, Suppliers: sup, Client: sc, LibraryDir: cfg.LibraryDir, Log: log}), Store: st, Auth: auth.New(st), Config: &cfg, Log: log, Engine: eng, Bus: events.New(), Suppliers: sup,
 		Search: &search.Service{Suppliers: sup, Client: sc}}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
@@ -109,7 +124,7 @@ func newAltServer(t *testing.T) altEnv {
 	if code, _ := c.do("POST", "/api/v1/setup", `{"username":"admin","password":"long enough pw"}`); code != 201 {
 		t.Fatalf("setup: %d", code)
 	}
-	return altEnv{c, st, searches, ids}
+	return altEnv{c, st, cfg.LibraryDir, searches, ids}
 }
 
 // groups lists the suggestions for a download by release group.

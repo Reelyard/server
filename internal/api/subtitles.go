@@ -375,7 +375,7 @@ func (s *Server) uploadSubtitle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "this isn't an SRT or WebVTT subtitle")
 		return
 	}
-	if err := importer.SaveSubtitle(r.Context(), s.Store, s.Config.LibraryDir, mf, l, srt, "Uploaded", ""); err != nil {
+	if err := importer.SaveSubtitle(r.Context(), s.Store, s.Config.LibraryDir, mf, l, srt, importer.SourceUpload, ""); err != nil {
 		s.internal(w, "save subtitle", err)
 		return
 	}

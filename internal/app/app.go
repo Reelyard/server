@@ -93,13 +93,13 @@ func (a *App) Start(ctx context.Context) error {
 	trk := tracker.New(tracker.Options{Store: st, Meta: meta, Search: srch, Downloads: eng, Bus: bus, Log: a.Log})
 	eng.SetLimitsFor(trk.Limits)
 	media := mediaserver.New(ctx, mediaserver.Options{Store: st, Log: a.Log})
+	readers := &importer.Readers{}
 	imp := importer.New(importer.Options{
 		Store: st, Downloads: eng, Meta: meta, Suppliers: sup, Client: client, Bus: bus, Log: a.Log,
 		LibraryDir: a.Config.LibraryDir, DownloadDir: a.Config.DownloadDir,
 		SubtitleLangsFor: trk.SubtitleLangs, CheckAudio: trk.CheckAudio, AudioLangsFor: trk.AudioLangs, AfterImport: trk.Kick,
-		OnImported: media.Kick,
+		OnImported: media.Kick, Readers: readers,
 	})
-	readers := &importer.Readers{}
 	a.dlna = dlna.New(ctx, dlna.Options{
 		Reading: readers.Start,
 		Store:   st, LibraryDir: a.Config.LibraryDir, Log: a.Log, ExcludeInterface: a.Config.BindInterface,
