@@ -96,10 +96,16 @@ func firstOf(tracks []AudioTrack, pick int) []int {
 // remuxArgs builds the ffmpeg arguments that copy src to out unchanged,
 // except that its audio tracks are the ones in keep, in that order, and only
 // the first is marked default. Data streams are left out: in MP4 they hold
-// the chapters, which ffmpeg writes again itself.
-func remuxArgs(src, out string, pr Probe, keep []int) []string {
+// the chapters, which ffmpeg writes again itself. The tracks in texts come
+// from their SRT files.
+func remuxArgs(src, out string, pr Probe, keep []int, texts []textTrack) []string {
 	args := []string{"-nostdin", "-v", "error", "-y", "-i", src}
-	var audio []int // global index of each audio stream
+	for _, t := range texts {
+		args = append(args, "-i", t.file)
+	}
+	var tags []string // for the tracks in texts
+	n := 0            // streams placed so far
+	var audio []int   // global index of each audio stream
 	for g, typ := range pr.Streams {
 		if typ == "audio" {
 			audio = append(audio, g)
@@ -113,9 +119,17 @@ func remuxArgs(src, out string, pr Probe, keep []int) []string {
 			placed = true
 			for _, k := range keep {
 				args = append(args, "-map", "0:"+strconv.Itoa(audio[k]))
+				n++
 			}
 		default:
-			args = append(args, "-map", "0:"+strconv.Itoa(g))
+			from := "0:" + strconv.Itoa(g)
+			if i := slices.IndexFunc(texts, func(t textTrack) bool { return t.stream == g }); i >= 0 {
+				t, at := texts[i], strconv.Itoa(n)
+				from = strconv.Itoa(i+1) + ":0"
+				tags = append(tags, "-metadata:s:"+at, "language="+t.lang, "-metadata:s:"+at, "title="+t.title, "-disposition:"+at, t.disposition)
+			}
+			args = append(args, "-map", from)
+			n++
 		}
 	}
 	// Without "unofficial", ffmpeg drops Dolby Vision's description of the video.
@@ -126,7 +140,7 @@ func remuxArgs(src, out string, pr Probe, keep []int) []string {
 			args = append(args, "-disposition:a:"+strconv.Itoa(n), "-default")
 		}
 	}
-	return append(args, out)
+	return append(append(args, tags...), out)
 }
 
 // remuxAudio writes a copy of src next to dst with the audio tracks in keep,
@@ -156,7 +170,16 @@ func remuxAudio(ctx context.Context, ffmpeg, src, dst string, pr Probe, keep []i
 	}
 	fctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
 	defer cancel()
-	cmd := exec.CommandContext(fctx, ffmpeg, remuxArgs(src, tmp.Name(), pr, keep)...)
+	texts, err := convertUnknownSubs(fctx, src, filepath.Dir(dst), pr)
+	defer func() {
+		for _, t := range texts {
+			os.Remove(t.file)
+		}
+	}()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(fctx, ffmpeg, remuxArgs(src, tmp.Name(), pr, keep, texts)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		msg := strings.TrimSpace(string(out))
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {

@@ -58,7 +58,7 @@ func TestRemuxArgs(t *testing.T) {
 		Streams:     []string{"video", "audio", "audio", "subtitle", "audio", "attachment"},
 		AudioTracks: []AudioTrack{{Lang: "en", Default: true}, {Lang: "fr"}, {Lang: "pt"}},
 	}
-	got := remuxArgs("in.mkv", "out.mkv", pr, firstOf(pr.AudioTracks, 2))
+	got := remuxArgs("in.mkv", "out.mkv", pr, firstOf(pr.AudioTracks, 2), nil)
 	want := []string{"-nostdin", "-v", "error", "-y", "-i", "in.mkv",
 		"-map", "0:0", "-map", "0:4", "-map", "0:1", "-map", "0:2", "-map", "0:3", "-map", "0:5",
 		"-c", "copy", "-strict", "unofficial", "-max_muxing_queue_size", "9999", "-disposition:a:0", "+default", "-disposition:a:1", "-default", "out.mkv"}
