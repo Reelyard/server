@@ -22,6 +22,7 @@ import (
 	"github.com/reelyard/server/internal/importer"
 	"github.com/reelyard/server/internal/mediaserver"
 	"github.com/reelyard/server/internal/metadata"
+	"github.com/reelyard/server/internal/music"
 	"github.com/reelyard/server/internal/profile"
 	"github.com/reelyard/server/internal/search"
 	"github.com/reelyard/server/internal/store"
@@ -51,7 +52,9 @@ type App struct {
 	http   *http.Server
 	cancel context.CancelFunc
 	done   chan struct{}
-	addr   net.Addr
+	// musicDone closes once no music is being moved any more.
+	musicDone chan struct{}
+	addr      net.Addr
 }
 
 // Start opens the database and starts serving. It returns once the
@@ -106,12 +109,19 @@ func (a *App) Start(ctx context.Context) error {
 		SubtitleLangs: func() []string { return importer.LoadSettings(context.Background(), st).SubtitleLangs },
 	})
 	eng.OnComplete(imp.Enqueue)
+	mus := music.New(music.Options{
+		Store: st, Bus: bus, Log: a.Log, LibraryDir: a.Config.LibraryDir, ImportDir: a.Config.MusicImport(),
+		// MusicBrainz asks apps to say where their makers can be reached.
+		UserAgent:  "Reelyard/" + version.Version + " ( https://github.com/reelyard/server )",
+		OnImported: media.Kick,
+	})
 	upd := update.New(update.Options{Store: st, Log: a.Log, Current: version.Version, Restart: a.Restart})
 	srv := &api.Server{
 		Store: st, Auth: auth.New(st), Config: a.Config, UI: a.UI, Log: a.Log,
 		Suppliers:    sup,
 		Meta:         meta,
 		Importer:     imp,
+		Music:        mus,
 		Tracker:      trk,
 		Search:       srch,
 		Engine:       eng,
@@ -139,6 +149,7 @@ func (a *App) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
 	a.done = make(chan struct{})
+	a.musicDone = make(chan struct{})
 	go func() {
 		defer close(a.done)
 		if err := a.http.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -150,6 +161,10 @@ func (a *App) Start(ctx context.Context) error {
 	go a.housekeeping(runCtx)
 	go imp.Run(runCtx)
 	go trk.Run(runCtx)
+	go func() {
+		defer close(a.musicDone)
+		mus.Run(runCtx)
+	}()
 	go upd.Run(runCtx)
 
 	a.Log.Info("reelyard started", "version", version.Version, "listen", a.addr.String(),
@@ -177,6 +192,9 @@ func (a *App) Stop(timeout time.Duration) error {
 	}
 	if a.dlna != nil {
 		a.dlna.Close()
+	}
+	if a.musicDone != nil {
+		<-a.musicDone
 	}
 	if a.engine != nil {
 		if cerr := a.engine.Close(); cerr != nil && err == nil {

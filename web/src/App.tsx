@@ -5,8 +5,10 @@ import Layout from "./components/Layout";
 import AuthPage from "./pages/AuthPage";
 import Activity from "./pages/Activity";
 import Check from "./pages/Check";
+import Album from "./pages/Album";
 import Dashboard from "./pages/Dashboard";
 import Downloads from "./pages/Downloads";
+import Music from "./pages/Music";
 import Profiles from "./pages/Profiles";
 import Search from "./pages/Search";
 import Browse from "./pages/Browse";
@@ -74,6 +76,8 @@ export default function App() {
           <Route element={<Layout user={phase.user} onSignOut={() => setPhase({ kind: "login" })} />}>
             <Route index element={<Dashboard />} />
             <Route path="titles" element={<Titles />} />
+            <Route path="music" element={<Music />} />
+            <Route path="music/:id" element={<Album />} />
             <Route path="check" element={<Check />} />
             <Route path="search" element={<Search />} />
             <Route path="browse" element={<Browse />} />

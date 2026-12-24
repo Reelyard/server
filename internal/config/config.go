@@ -35,8 +35,11 @@ type Config struct {
 	DataDir string `yaml:"data_dir"`
 	// DownloadDir holds incomplete and seeding torrent data.
 	DownloadDir string `yaml:"download_dir"`
-	// LibraryDir is the media library (Movies/, TV/) read by DLNA/Jellyfin/Plex.
+	// LibraryDir is the media library (Movies/, TV/, Music/) read by DLNA/Jellyfin/Plex.
 	LibraryDir string `yaml:"library_dir"`
+	// MusicImportDir is where new music is dropped to be added to the library.
+	// Empty means "music-import" in the download folder.
+	MusicImportDir string `yaml:"music_import_dir,omitempty"`
 	// TorrentPort is where other peers connect (TCP and UDP). Forward it in
 	// your router for better speeds. 0 picks a random free port.
 	TorrentPort int `yaml:"torrent_port"`
@@ -77,6 +80,14 @@ func (c *Config) DBPath() string {
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// MusicImport is the folder new music is dropped in.
+func (c *Config) MusicImport() string {
+	if c.MusicImportDir != "" {
+		return c.MusicImportDir
+	}
+	return filepath.Join(c.DownloadDir, "music-import")
 }
 
 // LogDir is where rotating log files are written.
@@ -213,6 +224,7 @@ func (c *Config) applyEnv() {
 	set("LISTEN", &c.Listen)
 	set("DOWNLOAD_DIR", &c.DownloadDir)
 	set("LIBRARY_DIR", &c.LibraryDir)
+	set("MUSIC_IMPORT_DIR", &c.MusicImportDir)
 	set("LOG_LEVEL", &c.Log.Level)
 	set("LOG_FORMAT", &c.Log.Format)
 	set("BIND_INTERFACE", &c.BindInterface)
@@ -236,6 +248,13 @@ func (c *Config) normalize() error {
 			return err
 		}
 		*p = abs
+	}
+	if c.MusicImportDir != "" {
+		abs, err := filepath.Abs(expandHome(c.MusicImportDir))
+		if err != nil {
+			return err
+		}
+		c.MusicImportDir = abs
 	}
 	c.Log.Level = strings.ToLower(c.Log.Level)
 	c.Log.Format = strings.ToLower(c.Log.Format)
