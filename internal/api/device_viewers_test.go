@@ -116,8 +116,10 @@ func TestViewerDeviceCanOnlyWatch(t *testing.T) {
 		"GET /api/v1/library/titles": true, "GET /api/v1/library/titles/{imdb}": true,
 		"POST /api/v1/library/{id}/play": true, "GET /api/v1/play/{id}": true, "GET /api/v1/subtitles/{id}": true,
 		"GET /api/v1/progress": true, "PUT /api/v1/progress/{item}": true, "DELETE /api/v1/progress/{item}": true,
+		"GET /api/v1/library/music": true, "GET /api/v1/library/music/{id}": true, "GET /api/v1/play/music/{id}": true,
 		// Public, or opened by a signature.
-		"GET /api/v1/health": true, "GET /api/v1/setup": true, "POST /api/v1/setup": true, "POST /api/v1/auth/login": true,
+		"GET /api/v1/library/music/{id}/cover": true,
+		"GET /api/v1/health":                   true, "GET /api/v1/setup": true, "POST /api/v1/setup": true, "POST /api/v1/auth/login": true,
 		"GET /api/v1/openapi.yaml": true, "GET /api/v1/art/{imdb}/{kind}": true,
 		"GET /api/v1/files/{id}/tracks/{stream}": true, "GET /api/v1/apps/tizen": true, "GET /api/v1/apps/tizen/app.js": true,
 		"GET /api/v1/apps/android": true, "GET /api/v1/apps/android/Reelyard.apk": true,

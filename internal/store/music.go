@@ -126,6 +126,18 @@ func (s *Store) ListMusicTracks(ctx context.Context, albumID int64) ([]MusicTrac
 	return s.tracks(ctx, `WHERE album_id = ? ORDER BY disc, track, path`, albumID)
 }
 
+// GetMusicTrack returns one track.
+func (s *Store) GetMusicTrack(ctx context.Context, id int64) (*MusicTrack, error) {
+	ts, err := s.tracks(ctx, `WHERE id = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(ts) == 0 {
+		return nil, ErrNotFound
+	}
+	return &ts[0], nil
+}
+
 // AllMusicTracks returns every track.
 func (s *Store) AllMusicTracks(ctx context.Context) ([]MusicTrack, error) {
 	return s.tracks(ctx, `ORDER BY path`)

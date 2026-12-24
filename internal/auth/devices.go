@@ -188,6 +188,7 @@ const (
 	LinkStream   = "stream"   // a library file
 	LinkSubtitle = "subtitle" // a subtitle file, as WebVTT
 	LinkTracks   = "tracks"   // the subtitles inside a library file
+	LinkMusic    = "music"    // a song
 )
 
 func (s *StreamSigner) mac(msg string) string {
