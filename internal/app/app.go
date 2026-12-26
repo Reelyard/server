@@ -77,6 +77,7 @@ func (a *App) Start(ctx context.Context) error {
 		Store: st, Bus: bus, Log: a.Log,
 		DataDir: a.Config.DataDir, DownloadDir: a.Config.DownloadDir, ListenPort: a.Config.TorrentPort,
 		BindInterface: a.Config.BindInterface, OnRebind: a.OnRebind,
+		TrackerLists: engine.TrackerLists,
 	})
 	if err != nil {
 		st.Close()

@@ -109,7 +109,7 @@ func (s *Server) removeDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getDownloadSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"settings": s.Engine.Settings(), "port": s.Engine.Port(), "network": s.Engine.Network(), "free": s.freeBytes()})
+	writeJSON(w, http.StatusOK, map[string]any{"settings": s.Engine.Settings(), "port": s.Engine.Port(), "network": s.Engine.Network(), "free": s.freeBytes(), "trackerList": s.Engine.TrackerList()})
 }
 
 func (s *Server) freeBytes() int64 {
@@ -133,7 +133,7 @@ func (s *Server) putDownloadSettings(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "save download settings", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"settings": s.Engine.Settings(), "port": s.Engine.Port(), "network": s.Engine.Network(), "free": s.freeBytes()})
+	writeJSON(w, http.StatusOK, map[string]any{"settings": s.Engine.Settings(), "port": s.Engine.Port(), "network": s.Engine.Network(), "free": s.freeBytes(), "trackerList": s.Engine.TrackerList()})
 }
 
 // stream sends live events as Server-Sent Events.

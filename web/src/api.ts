@@ -163,7 +163,9 @@ export type DownloadSettings = {
   seedHours: number;
   stallMinutes: number;
   minFreeGB: number;
+  trackerListOff: boolean;
 };
+export type TrackerList = { count: number; fetchedAt: string | null; error?: string };
 export type NetworkStatus = { interface?: string; address?: string; ok: boolean; message?: string };
 export type BlockedRelease = { infoHash: string; fileIdx: number; itemId: string; name: string; reason: string; createdAt: string };
 export type NewDownload = {
@@ -526,9 +528,9 @@ export const api = {
   removeDownload: (id: number, deleteData: boolean) => request<void>("DELETE", `/downloads/${id}${deleteData ? "?deleteData=true" : ""}`),
   alternatives: (id: number) => request<{ alternatives: Candidate[] }>("GET", `/downloads/${id}/alternatives`).then((r) => r.alternatives),
   replaceDownload: (id: number, key: string) => request<{ download: Download }>("POST", `/downloads/${id}/replace`, { key }).then((r) => r.download),
-  downloadSettings: () => request<{ settings: DownloadSettings; port: number; network: NetworkStatus; free: number }>("GET", "/settings/downloads"),
+  downloadSettings: () => request<{ settings: DownloadSettings; port: number; network: NetworkStatus; free: number; trackerList: TrackerList }>("GET", "/settings/downloads"),
   saveDownloadSettings: (s: DownloadSettings) =>
-    request<{ settings: DownloadSettings; port: number; network: NetworkStatus; free: number }>("PUT", "/settings/downloads", s),
+    request<{ settings: DownloadSettings; port: number; network: NetworkStatus; free: number; trackerList: TrackerList }>("PUT", "/settings/downloads", s),
   onboarding: () => request<Onboarding>("GET", "/onboarding"),
   saveFolders: (download: string, library: string) => request<FoldersResult>("PUT", "/onboarding/folders", { download, library }),
   finishOnboarding: () => request<void>("POST", "/onboarding/done"),

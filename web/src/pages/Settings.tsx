@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type APIKey, type BlockedRelease, type Device, type DownloadSettings, type Language, type NetworkStatus, type User, type Viewer, type MusicStatus } from "../api";
+import { api, type APIKey, type BlockedRelease, type Device, type DownloadSettings, type Language, type NetworkStatus, type TrackerList, type User, type Viewer, type MusicStatus } from "../api";
 import { DlnaOptions, MediaServers } from "../components/Playback";
 import { Viewers } from "../components/Viewers";
 import { AddonLinks } from "../components/AddonLinks";
@@ -279,11 +279,12 @@ function DownloadOptions() {
   const [port, setPort] = useState(0);
   const [net, setNet] = useState<NetworkStatus | null>(null);
   const [free, setFree] = useState(-1);
+  const [list, setList] = useState<TrackerList | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.downloadSettings().then((r) => (setS(r.settings), setPort(r.port), setNet(r.network), setFree(r.free))).catch((e) => setMsg({ ok: false, text: e.message }));
+    api.downloadSettings().then((r) => (setS(r.settings), setPort(r.port), setNet(r.network), setFree(r.free), setList(r.trackerList))).catch((e) => setMsg({ ok: false, text: e.message }));
   }, []);
 
   async function save(e: FormEvent) {
@@ -351,6 +352,23 @@ function DownloadOptions() {
             <input id="min-free" type="number" min={0} className="input" value={s.minFreeGB} onChange={num("minFreeGB")} />
             <p className="mt-1 text-xs text-muted">{free >= 0 ? `${(free / 2 ** 30).toFixed(1)} GB free now in the download folder.` : "Downloads that wouldn't fit are refused."}</p>
           </div>
+        </div>
+      )}
+      {s && (
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="accent-[var(--hb-deep)]" checked={!s.trackerListOff} onChange={(e) => setS({ ...s, trackerListOff: !e.target.checked })} />
+            Find more peers with a public tracker list
+          </label>
+          <p className="text-xs text-muted">
+            Adds trackers from <a className="underline" href="https://github.com/XIU2/TrackersListCollection" target="_blank" rel="noreferrer">TrackersListCollection</a>, updated daily, up to 20 per torrent. Each one sees your address and what you're downloading. Private torrents aren't included. Applies to downloads as they start.
+          </p>
+          {!s.trackerListOff && list && (
+            <p className="text-xs text-muted">
+              {list.fetchedAt ? `${list.count} trackers, updated ${fmt(list.fetchedAt)}.` : "The list hasn't been downloaded yet; built-in trackers are used until then."}
+              {list.error && ` The last update failed (${list.error}); Reelyard tries again every hour.`}
+            </p>
+          )}
         </div>
       )}
       <div className="rounded-lg bg-bg px-3 py-2 text-sm">

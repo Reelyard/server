@@ -38,7 +38,7 @@ var DefaultTrackers = []string{
 	"udp://tracker.torrent.eu.org:451/announce",
 	"udp://exodus.desync.com:6969/announce",
 	"udp://open.demonii.com:1337/announce",
-	"udp://tracker.openbittorrent.com:6969/announce",
+	"udp://explodie.org:6969/announce",
 }
 
 // Options configure the engine at startup.
@@ -52,7 +52,10 @@ type Options struct {
 	// For tests: no DHT and no public trackers.
 	NoDHT             bool
 	NoDefaultTrackers bool
-	Tick              time.Duration // status interval (default 1s)
+	// TrackerLists are addresses of a public tracker list, tried in order
+	// once a day. Empty = only DefaultTrackers.
+	TrackerLists []string
+	Tick         time.Duration // status interval (default 1s)
 	// LimitsFor returns the sharing limits for a download (from its tracked
 	// title's profile). ok=false falls back to the global settings.
 	LimitsFor func(d store.Download) (ratio float64, hours int, ok bool)
@@ -132,6 +135,11 @@ type Engine struct {
 
 	onComplete func(id int64)
 
+	list     trackerList
+	listErr  string
+	listWake chan struct{}
+	listDone chan struct{} // nil: no list is kept
+
 	boundIP     net.IP
 	net         NetworkStatus
 	rebindAsked bool
@@ -194,8 +202,11 @@ func New(ctx context.Context, o Options) (*Engine, error) {
 		}
 		return nil, fmt.Errorf("open piece state: %w", err)
 	}
-	e := &Engine{opts: o, pc: pc, jobs: map[int64]*job{}, wake: make(chan struct{}, 1)}
+	e := &Engine{opts: o, pc: pc, jobs: map[int64]*job{}, wake: make(chan struct{}, 1), listWake: make(chan struct{}, 1)}
 	e.settings = loadSettings(ctx, o.Store)
+	if len(o.TrackerLists) > 0 {
+		_ = o.Store.GetSetting(ctx, trackerListKey, &e.list)
+	}
 	e.dl = rate.NewLimiter(rate.Inf, unlimitedBurst)
 	e.ul = rate.NewLimiter(rate.Inf, unlimitedBurst)
 	e.applyLimits()
@@ -259,6 +270,10 @@ func New(ctx context.Context, o Options) (*Engine, error) {
 	e.cancel = cancel
 	e.done = make(chan struct{})
 	go e.loop(runCtx)
+	if len(o.TrackerLists) > 0 {
+		e.listDone = make(chan struct{})
+		go e.runTrackerList(runCtx)
+	}
 	o.Log.Info("torrent engine started", "port", cl.LocalPort(), "downloads", o.DownloadDir, "bind", e.net.Address)
 	if !e.net.OK {
 		o.Log.Warn("network guard: paused", "reason", e.net.Message)
@@ -274,6 +289,9 @@ func (e *Engine) Close() error {
 	if e.cancel != nil {
 		e.cancel()
 		<-e.done
+		if e.listDone != nil {
+			<-e.listDone
+		}
 	}
 	e.mu.Lock()
 	e.persistAll(context.Background(), true)
@@ -420,11 +438,7 @@ func (e *Engine) start(j *job) error {
 		private = isPrivate(mi)
 	}
 	t, _ := e.client.AddTorrentOpt(opts)
-	var trackers []string
-	trackers = append(trackers, j.d.Sources...)
-	if !e.opts.NoDefaultTrackers && !private {
-		trackers = append(trackers, DefaultTrackers...)
-	}
+	trackers := e.trackersFor(j.d.InfoHash, j.d.Sources, private)
 	if len(trackers) > 0 {
 		tiers := make([][]string, len(trackers))
 		for i, tr := range trackers {
