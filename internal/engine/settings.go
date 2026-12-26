@@ -28,6 +28,9 @@ type Settings struct {
 	StallMinutes int `json:"stallMinutes"`
 	// MinFreeGB keeps this much disk space free in the download folder.
 	MinFreeGB int `json:"minFreeGB"`
+	// TrackerListOff stops using the public tracker list. It says "off" so
+	// that settings saved or sent without it leave the list on.
+	TrackerListOff bool `json:"trackerListOff"`
 }
 
 // DefaultSettings are used until changed.
@@ -76,6 +79,10 @@ func (e *Engine) SetSettings(ctx context.Context, s Settings) error {
 	e.applyLimits()
 	e.mu.Unlock()
 	e.kick()
+	select {
+	case e.listWake <- struct{}{}:
+	default:
+	}
 	return nil
 }
 

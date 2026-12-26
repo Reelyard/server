@@ -145,6 +145,18 @@ and if the file is in your library its download copy is deleted; the library fil
 tracked titles then try another release. Downloads that wouldn't fit on disk, keeping 2 GB free
 (adjustable), are refused.
 
+## Finding peers
+
+Trackers help a torrent find people to download from. Besides a torrent's own trackers and a few
+built-in ones, Reelyard uses UDP trackers from the "best" list of
+[TrackersListCollection](https://github.com/XIU2/TrackersListCollection), fetched once a day.
+Each torrent uses up to 20 trackers (more only if it came with more), because every tracker sees
+your address and what you're downloading. If the list can't be reached, the last copy stays in
+use. Turn the list off under Settings → Downloads.
+
+Private torrents only use their own trackers. For those, add the `.torrent` file: with a magnet
+link, Reelyard can't tell that a torrent is private until it has found peers.
+
 ## Using a VPN
 
 Set `bind_interface` to your VPN's network interface (`wg0`, `tun0`, …) and restart Reelyard.
