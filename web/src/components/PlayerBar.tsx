@@ -172,7 +172,7 @@ export default function PlayerBar() {
           <Queue />
         </div>
       )}
-      <div className="flex items-center gap-3 px-3 py-2 md:px-4">
+      <div className="flex items-center gap-2 py-2 pr-1 pl-3 md:gap-3 md:px-4">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Link to={`/music/${song.album.id}`} aria-label={`Album: ${song.album.title}`} className="w-12 shrink-0"><Cover album={song.album} className="text-[0px]" /></Link>
           <button type="button" aria-label="Show the queue and controls" onClick={() => setOpen((o) => !o)} className="min-w-0 flex-1 text-left md:hidden">
@@ -194,13 +194,14 @@ export default function PlayerBar() {
           </div>
           <Seek />
         </div>
-        <div className="flex items-center md:flex-1 md:justify-end">
+        <div className="flex items-center max-md:[&>button]:w-9 md:flex-1 md:justify-end">
           <span className="contents md:hidden">
             <PlayPause className="h-10 w-10" />
             <Button label="Next" onClick={() => player.next()}><Icon name="next" /></Button>
           </span>
           <Volume />
           <Button label="Queue" on={open} onClick={() => setOpen((o) => !o)}><Icon name="queue" /></Button>
+          <Button label="Close player" onClick={() => player.clear()} className="text-muted"><Icon name="close" /></Button>
         </div>
       </div>
     </section>
