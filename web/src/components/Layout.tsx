@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router";
+import PlayerBar from "./PlayerBar";
 import { UpdateBanner } from "./Updates";
+import { player, usePlayer } from "../player";
 import { api, type User } from "../api";
 
 const NAV = [
@@ -34,6 +36,11 @@ export function Logo({ className = "h-7 w-7" }: { className?: string }) {
 
 export default function Layout({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
+  const hasQueue = usePlayer().queue.length > 0;
+  useEffect(() => {
+    player.open(user.id);
+    return () => player.close(); // signed out
+  }, [user.id]);
 
   async function signOut() {
     try {
@@ -75,12 +82,13 @@ export default function Layout({ user, onSignOut }: { user: User; onSignOut: () 
           <button className="text-deep hover:underline" onClick={signOut}>Sign out</button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-10">
+      <main className={`min-w-0 flex-1 px-4 pt-6 md:px-10 md:pt-10 ${hasQueue ? "pb-32" : "pb-6 md:pb-10"}`}>
         <div className="mx-auto max-w-5xl">
           <UpdateBanner />
           <Outlet />
         </div>
       </main>
+      <PlayerBar />
     </div>
   );
 }

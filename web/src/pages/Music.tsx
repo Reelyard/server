@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEven
 import { Link } from "react-router";
 import { api, type MusicAlbum, type MusicFetch, type MusicProblem, type MusicStatus } from "../api";
 import { ArchiveSearch } from "../components/Archive";
+import { Icon } from "../components/PlayerBar";
+import { coverURL, playAlbum } from "../player";
 import { fromDrop, fromInput, uploadMusic, usable, type Picked } from "../upload";
 
-export function Cover({ album, className = "" }: { album: MusicAlbum; className?: string }) {
+export function Cover({ album, className = "" }: { album: Pick<MusicAlbum, "id" | "title" | "cover">; className?: string }) {
   const [failed, setFailed] = useState("");
   if (!album.cover || failed === album.cover) {
     return (
@@ -15,7 +17,7 @@ export function Cover({ album, className = "" }: { album: MusicAlbum; className?
   }
   return (
     <img
-      src={`/api/v1/music/albums/${album.id}/cover?f=${encodeURIComponent(album.cover)}`}
+      src={coverURL(album)}
       alt=""
       loading="lazy"
       onError={() => setFailed(album.cover!)}
@@ -110,12 +112,22 @@ export default function Music() {
       {shown.length > 0 && (
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {shown.map((a) => (
-            <li key={a.id}>
-              <Link to={`/music/${a.id}`} className="group flex flex-col gap-1 rounded-lg focus-visible:outline-2 focus-visible:outline-accent">
+            <li key={a.id} className="group relative">
+              <Link to={`/music/${a.id}`} className="flex flex-col gap-1 rounded-lg focus-visible:outline-2 focus-visible:outline-accent">
                 <Cover album={a} className="transition-opacity group-hover:opacity-85" />
                 <span className="mt-0.5 text-sm leading-snug font-medium">{a.title}</span>
                 <span className="text-xs text-muted">{a.artist}{a.year ? ` · ${a.year}` : ""}</span>
               </Link>
+              {/* As tall as the cover, so the button sits in its corner. */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-square items-end justify-end p-2">
+                <button
+                  aria-label={`Play ${a.title}`}
+                  onClick={() => playAlbum(a.id).catch((e) => setError(e.message))}
+                  className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full bg-deep text-surface shadow-md transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [@media(hover:hover)]:opacity-0"
+                >
+                  <Icon name="play" />
+                </button>
+              </div>
             </li>
           ))}
         </ul>

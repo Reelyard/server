@@ -125,6 +125,11 @@ import folder: `music-import` in your download folder, or `music_import_dir` in 
 - **Internet Archive:** search it on the page and download as FLAC or MP3. Reelyard only offers the
   Live Music Archive, netlabels, and 78 rpm records old enough to be in the public domain in the US.
   These come straight from archive.org, not through torrents, so `bind_interface` doesn't apply.
+- **Listening:** play albums right on the page, on a computer or a phone. The player stays while you
+  look around Reelyard, has a queue, shuffle and repeat, works with the lock screen and media keys,
+  and remembers where you were in that browser. Songs a browser can't play (Apple Lossless, WMA,
+  Monkey's Audio…) are converted to FLAC as needed; up to about 1 GB of those is kept in
+  `music-cache` in the data folder.
 - TVs find it in the **Music** folder of the DLNA server. Reading songs needs `ffmpeg` and `ffprobe`.
 
 ## Jellyfin, Emby and Plex
