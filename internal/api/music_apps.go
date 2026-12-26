@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/reelyard/server/internal/auth"
+	"github.com/reelyard/server/internal/music"
 	"github.com/reelyard/server/internal/store"
 )
 
@@ -123,7 +124,8 @@ func musicType(path string) string {
 	return "application/octet-stream"
 }
 
-// playMusic serves a song with byte ranges.
+// playMusic serves a song with byte ranges, converted with as=flac for
+// players that can't play its own format.
 func (s *Server) playMusic(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -154,7 +156,41 @@ func (s *Server) playMusic(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusGone, "this song is missing from the library folder")
 		return
 	}
-	w.Header().Set("Content-Type", musicType(t.Path))
+	typ := musicType(t.Path)
+	switch as := r.URL.Query().Get("as"); as {
+	case "":
+	case "flac":
+		c, err := s.asFLAC(r, t)
+		if err != nil {
+			if r.Context().Err() != nil {
+				return // the player went away
+			}
+			if errors.Is(err, music.ErrNoConvert) {
+				writeError(w, http.StatusNotImplemented, capitalize(err.Error())+".")
+				return
+			}
+			s.Log.Warn("convert song", "id", t.ID, "err", err)
+			writeError(w, http.StatusUnprocessableEntity, "this song can't be converted; the file may be damaged")
+			return
+		}
+		defer c.Close()
+		if st, err = c.Stat(); err != nil {
+			s.internal(w, "converted song", err)
+			return
+		}
+		f, typ = c, "audio/flac"
+	default:
+		writeError(w, http.StatusBadRequest, "songs can only be converted to flac")
+		return
+	}
+	w.Header().Set("Content-Type", typ)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	http.ServeContent(w, r, "", st.ModTime(), f)
+}
+
+func (s *Server) asFLAC(r *http.Request, t *store.MusicTrack) (*os.File, error) {
+	if s.Music == nil {
+		return nil, music.ErrNoConvert
+	}
+	return s.Music.OpenAsFLAC(r.Context(), t)
 }

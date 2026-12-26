@@ -38,6 +38,8 @@ type Options struct {
 	LibraryDir string
 	// ImportDir is where people drop new music.
 	ImportDir string
+	// CacheDir keeps songs converted for browsers.
+	CacheDir  string
 	UserAgent string
 	// OnImported runs after new music is in the library.
 	OnImported func()
@@ -72,6 +74,11 @@ type Service struct {
 	fetches     []*Fetch // guarded by mu
 	stopFetch   context.CancelFunc
 	retryWait   time.Duration
+
+	convMu       sync.Mutex
+	converting   map[string]*conversion // by file name
+	convSlots    chan struct{}
+	maxConverted int64
 }
 
 // Problem is music in the import folder that couldn't be filed.
@@ -135,6 +142,7 @@ func New(o Options) *Service {
 		wake:  make(chan struct{}, 1), lookup: make(chan struct{}, 1),
 		archiveBase: "https://archive.org", fetchHTTP: &http.Client{}, fetchWake: make(chan struct{}, 1), retryWait: 5 * time.Second,
 		ready: map[string]Names{}, seen: map[string]string{}, failed: map[string]failure{}, rescan: true,
+		converting: map[string]*conversion{}, convSlots: make(chan struct{}, convertAtOnce), maxConverted: maxConverted,
 	}
 	s.ffprobe, _ = exec.LookPath("ffprobe")
 	s.ffmpeg, _ = exec.LookPath("ffmpeg")

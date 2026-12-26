@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -100,6 +101,7 @@ func (a *App) Start(ctx context.Context) error {
 	readers := &importer.Readers{}
 	mus := music.New(music.Options{
 		Store: st, Bus: bus, Log: a.Log, LibraryDir: a.Config.LibraryDir, ImportDir: a.Config.MusicImport(),
+		CacheDir: filepath.Join(a.Config.DataDir, "music-cache"),
 		// MusicBrainz asks apps to say where their makers can be reached.
 		UserAgent:  "Reelyard/" + version.Version + " ( https://github.com/reelyard/server )",
 		OnImported: media.Kick,

@@ -499,12 +499,16 @@ paths:
     get:
       tags: [playback]
       summary: A song, with byte ranges
-      description: Open the signed `url` of a song, which works for 8 hours, or send a token.
+      description: |
+        Open the signed `url` of a song, which works for 8 hours, or send a token. If your player
+        can't play the song's format, add `as=flac`: the server converts the song first (a few
+        seconds the first time), and byte ranges still work.
       security: [{ device: [] }, { signedLink: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
         - { name: exp, in: query, schema: { type: integer } }
         - { name: sig, in: query, schema: { type: string } }
+        - { name: as, in: query, schema: { type: string, enum: [flac] } }
         - { name: Range, in: header, schema: { type: string, example: bytes=0- } }
       responses:
         "200": { description: The whole file }
@@ -512,6 +516,8 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "501": { $ref: "#/components/responses/Error" }
 
   /subtitles/{id}:
     get:

@@ -80,6 +80,12 @@ func TestMusicForApps(t *testing.T) {
 			t.Errorf("%s: %d, want %d", url, r.StatusCode, want)
 		}
 	}
+	// Converting needs ffmpeg, which this server has none of, and FLAC is all there is.
+	for as, want := range map[string]int{"flac": 501, "mp3": 400} {
+		if r, _ := get(t, e.srv.URL+song(0)+"&as="+as); r.StatusCode != want {
+			t.Errorf("as=%s: %d, want %d", as, r.StatusCode, want)
+		}
+	}
 	if code, _ := app("/api/v1/library/music/99"); code != 404 {
 		t.Errorf("no such album: %d", code)
 	}
